@@ -36,6 +36,8 @@ from .const import (
     CONF_CAPACITY,
     CONF_CONNECTED,
     CONF_GRID_PRICE_SENSOR,
+    CONF_MAX_POWER,
+    CONF_MIN_POWER,
     CONF_PHONES,
     CONF_POLICY,
     CONF_PRICE_URL,
@@ -128,10 +130,17 @@ def _charging_schema(hass: HomeAssistant, chosen_phones: list[str]) -> probatio.
                     mode=NumberSelectorMode.BOX,
                 )
             ),
+            probatio.Optional(CONF_MIN_POWER): _POWER,
+            probatio.Optional(CONF_MAX_POWER): _POWER,
         }
     )
 
 
+_POWER = NumberSelector(
+    NumberSelectorConfig(
+        min=0.5, max=50, step="any", unit_of_measurement="kW", mode=NumberSelectorMode.BOX
+    )
+)
 _PRICE_SCHEMA = probatio.Schema(
     {
         probatio.Optional(CONF_PRICE_URL): TextSelector(
@@ -261,11 +270,17 @@ class _Steps(ConfigEntryBaseFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Ask for the phones and the rules."""
+        errors = {}
         if user_input is not None:
-            self._replace(CHARGING_FIELDS, user_input)
-            return await self._async_done("charging")
+            lowest, highest = map(user_input.get, (CONF_MIN_POWER, CONF_MAX_POWER))
+            if lowest and highest and highest < lowest:
+                errors[CONF_MAX_POWER] = "max_below_min"
+            else:
+                self._replace(CHARGING_FIELDS, user_input)
+                return await self._async_done("charging")
         schema = _charging_schema(self.hass, self.values.get(CONF_PHONES, []))
-        return self._show("charging", schema, self.values)
+        values = self.values if user_input is None else user_input
+        return self._show("charging", schema, values, errors)
 
     async def async_step_price(
         self, user_input: dict[str, Any] | None = None

@@ -72,6 +72,7 @@ All settings can be changed later with the gear button of the integration. It op
 | Who gets the solar power first | House first, shared in proportion, or car first | |
 | CO2 of solar power | 0 by default | g/kWh |
 | Usable battery capacity | Optional, needed only for the estimates of battery-side consumption and losses | kWh |
+| Lowest and highest charging power | Optional, needed only to compare slow and fast charging on the page | kW |
 | Electricity price address | Optional, a web address that gives the current price | €/kWh |
 | Grid and solar price sensors | Optional, used instead of the price list | €/kWh, cent/kWh, €/MWh |
 
@@ -125,7 +126,9 @@ Battery health needs 10 qualifying charges before it shows anything, and a year 
 ## The car at the top of the page
 
 - **Colour:** the CO2 of each kWh that goes into the car. 0 is green, and the highest value of your grid in the last 30 days is red. The value and a word (Clean, Medium, Dirty) are always shown next to it. The car is grey when there is no reading. The small cars in the list of charges use the same colours.
-- **While the car is not charging:** the colour shows what starting now would give, with the average power of your last five home charges, or 3.7 kW before the first one. It uses your rule for who gets the solar power first.
+- **While the car is not charging:** the colour shows what starting now would give, with the average power of your last five home charges. Before the first one it uses the lowest charging power in the settings, or 3.7 kW. It uses your rule for who gets the solar power first.
+- **Price now:** the value next to the CO2 is what each kWh into the car costs: the grid part at your grid price and the rest at your solar price.
+- **Slowest and fastest charging:** enter the lowest and highest charging power in the settings, and the page compares them when the car is not charging: how much would be solar, the CO2 and the price per kWh if it started now. These figures use the solar power of this moment, so they change with the clouds and with what the house uses.
 - **Battery level:** the coloured part of the car is the estimated level during a charge: start % + energy so far ÷ kWh per %. The kWh per % comes from your own charges once they add up to 40 battery points. Until then it comes from the battery capacity in the settings, assuming 10% losses. Without the start % only the added points are shown. An end % that you type replaces the estimate.
 - **Usual CO2 by hour:** the average of each hour of the day over the last 30 days of your Home Assistant history. It is not a forecast. It appears once there are at least three days of history.
 

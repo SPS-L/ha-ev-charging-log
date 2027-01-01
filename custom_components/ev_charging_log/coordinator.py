@@ -29,6 +29,8 @@ from .const import (
     CONF_GRID,
     CONF_GRID_PRICE_SENSOR,
     CONF_INTENSITY,
+    CONF_MAX_POWER,
+    CONF_MIN_POWER,
     CONF_POLICY,
     CONF_PV,
     CONF_SOLAR_CO2,
@@ -38,7 +40,14 @@ from .const import (
 )
 from .core.models import Record
 from .core.outlook import BatteryLevel, GridDays, battery_level, grid_days, typical_power
-from .core.stats import Analysis, Period, analyse, estimate_external_kwh, period
+from .core.stats import (
+    Analysis,
+    Period,
+    analyse,
+    estimate_external_kwh,
+    period,
+    price_on,
+)
 from .core.tracker import SessionTracker, TrackerEvent
 from .core.validation import Problem
 from .prices import PriceUpdater
@@ -195,6 +204,35 @@ class Coordinator:
         """Usual charging power."""
         power = typical_power(self.store.records)
         return None if power is None else power * 1000
+
+    @property
+    def powers(self) -> list[float]:
+        """Lowest and highest power of the charger in W, as far as they are known."""
+        limits = {self.options.get(name) for name in (CONF_MIN_POWER, CONF_MAX_POWER)}
+        return [kw * 1000 for kw in sorted(filter(None, limits))]
+
+    @property
+    def price_sources(self) -> dict[str, dict[str, Any]]:
+        """Return the present prices per kWh, or the sensors that give them.
+
+        A solar price counts only together with the grid price from the same
+        source, as in the cost of a charge.
+        """
+        if not self.options.get(CONF_GRID_PRICE_SENSOR):
+            price = price_on(self.store.prices, dt_util.now().date())
+            return {
+                "grid": {"eur": price.grid_eur if price else None},
+                "solar": {"eur": price.solar_eur if price else None},
+            }
+
+        def sensor(field: str) -> dict[str, Any]:
+            return {"entity": self.options[field], "factor": self.scale(field)}
+
+        solar = self.options.get(CONF_SOLAR_PRICE_SENSOR)
+        return {
+            "grid": sensor(CONF_GRID_PRICE_SENSOR),
+            "solar": sensor(CONF_SOLAR_PRICE_SENSOR) if solar else {"eur": 0},
+        }
 
     async def async_grid_days(self) -> GridDays:
         """Return the CO2 intensity of the grid over the last days."""

@@ -297,6 +297,28 @@ page("a car that is not charging shows what starting now would give", "", async 
   assert.equal(await car(tab).evaluate((e) => e.classList.contains("charging")), false);
 });
 
+page("price of the electricity now", "", async (tab) => {
+  assert.match(await rating(tab), /0\.30 €\/kWh/);
+  await states(tab, { "sensor.grid": 1300 });
+  assert.match(await rating(tab), /0\.10 €\/kWh/);
+});
+
+page("price from a sensor", "?log=pricesensor", async (tab) => {
+  assert.match(await rating(tab), /0\.20 €\/kWh/);
+  await states(tab, { "sensor.price": "unavailable" });
+  assert.match(await rating(tab), /Price not known/);
+});
+
+page("slowest and fastest charging are compared", "", async (tab) => {
+  assert.equal(await tab.locator(".powers").isVisible(), false);
+  // 2,490 W of export is left for the car.
+  await states(tab, { "sensor.power": 0, "sensor.grid": -2490, "sensor.solar": 3150 });
+  const lines = (await tab.locator(".powers tbody tr").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
+  assert.deepEqual(lines, ["3.6 kW 69% 247 g 0.09 €", "10.7 kW 23% 614 g 0.23 €"]);
+  await states(tab, { "sensor.power": 0, "sensor.grid": "unavailable" });
+  assert.match(await tab.locator(".powers tbody tr").first().innerText(), /3\.6 kW\s+–\s+–\s+–/);
+});
+
 page("car first takes all the solar power", "?log=carfirst", async (tab) => {
   await states(tab, { "sensor.power": 0, "sensor.grid": 200, "sensor.solar": 1950 });
   assert.match(await rating(tab), /400 g CO2\/kWh/);
@@ -352,6 +374,8 @@ page("small cars in the log", "", async (tab) => {
 });
 
 page("no history yet", "?log=empty", async (tab) => {
+  assert.equal(await tab.locator(".powers").count(), 0);
+  assert.match(await rating(tab), /Price not known/);
   assert.equal(await tab.locator(".hours").count(), 0);
   assert.match(await rating(tab), /If you plug in now\s*800 g CO2\/kWh/);
 });

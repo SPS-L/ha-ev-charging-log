@@ -75,6 +75,11 @@ export function overview(msg, log) {
       car: { entity: "sensor.power", factor: log === "kw" ? 1000 : 1 }, grid: { entity: "sensor.grid", factor: 1 },
       solar: { entity: "sensor.solar", factor: 1 }, co2: { entity: "sensor.co2", factor: 1 },
       policy: log === "carfirst" ? "car_first" : "house_first", solar_co2: 0, typical_w: none ? null : 3900,
+      powers: none ? [] : [3600, 10700],
+      prices: {
+        grid: log === "pricesensor" ? { entity: "sensor.price", factor: 0.01 } : { eur: none ? null : 0.3 },
+        solar: { eur: none ? null : 0 },
+      },
       high: none ? null : log === "zero" ? 0 : 1000, hours: none ? null : hours,
     },
     missing: none || started ? [] : [{ id: "r4", start: records[4].start, kind: "home", fields: ["km", "start_pct"] }],

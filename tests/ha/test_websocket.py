@@ -4,6 +4,7 @@ import io
 
 import pytest
 
+from custom_components.ev_charging_log import const
 from custom_components.ev_charging_log.core.models import MISSING_EXTERNAL
 from custom_components.ev_charging_log.core.stats import period
 from homeassistant.components.recorder.models import StatisticMeanType
@@ -227,6 +228,8 @@ async def test_overview_says_how_to_rate_the_electricity(hass, call, coordinator
         "policy": "house_first",
         "solar_co2": 0,
         "typical_w": None,
+        "powers": [],
+        "prices": {"grid": {"eur": 0.3}, "solar": {"eur": 0.0}},
         "high": None,
         "hours": None,
     }
@@ -265,3 +268,29 @@ async def test_overview_has_the_grid_of_the_last_days(hass, call, coordinator):
     supply = (await call("overview", view="month"))["result"]["supply"]
     assert supply["high"] == 995
     assert supply["hours"] == [pytest.approx(500 + h) for h in range(24)]
+
+
+async def test_overview_without_a_price(call):
+    prices = (await call("overview", view="month"))["result"]["supply"]["prices"]
+    assert prices == {"grid": {"eur": None}, "solar": {"eur": None}}
+
+
+async def test_overview_follows_price_sensors(hass, call, coordinator):
+    hass.states.async_set("sensor.price", "30", {"unit_of_measurement": "cent/kWh"})
+    coordinator.options = {**coordinator.options, const.CONF_GRID_PRICE_SENSOR: "sensor.price"}
+    prices = (await call("overview", view="month"))["result"]["supply"]["prices"]
+    assert prices == {
+        "grid": {"entity": "sensor.price", "factor": pytest.approx(0.01)}, "solar": {"eur": 0},
+    }
+
+
+@pytest.mark.parametrize(
+    ("limits", "expected"),
+    [((3.6, 10.7), [3600, 10700]), ((3.6, None), [3600]), ((7, 7), [7000])],
+)
+async def test_overview_has_the_powers_of_the_charger(call, coordinator, limits, expected):
+    names = (const.CONF_MIN_POWER, const.CONF_MAX_POWER)
+    chosen = {n: v for n, v in zip(names, limits, strict=True) if v}
+    coordinator.options = {**coordinator.options, **chosen}
+    supply = (await call("overview", view="month"))["result"]["supply"]
+    assert supply["powers"] == [pytest.approx(w) for w in expected]

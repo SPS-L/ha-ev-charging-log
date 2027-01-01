@@ -36,7 +36,7 @@
   const power = query.get("log") === "kw" ? "3.9" : "3900";
   // States of the sensors, with the given ones changed.
   const states = (changes) => Object.fromEntries(
-    Object.entries({ "sensor.power": power, "sensor.grid": "4700", "sensor.solar": "0", "sensor.co2": "800", ...changes })
+    Object.entries({ "sensor.power": power, "sensor.grid": "4700", "sensor.solar": "0", "sensor.co2": "800", "sensor.price": "20", ...changes })
       .map(([id, state]) => [id, { state: String(state), attributes: {} }]));
   const hass = {
     language: "en", locale: { language: "en" }, config: { time_zone: "Europe/Athens" },

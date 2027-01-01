@@ -94,6 +94,10 @@ main > *, .charts > * { min-width: 0; }
 }
 .ends { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
 .battery { margin: 12px 0 0; }
+.price-now { font-size: 18px; font-weight: 500; }
+.powers { margin-top: 8px; max-width: 480px; }
+.powers[hidden] { display: none; }
+.powers th, .powers td { padding: 4px 8px 4px 0; }
 .hours h3 { font-size: 14px; font-weight: 500; margin: 0 0 4px; }
 .hours p { margin: 4px 0 0; }
 .car path, .car rect, .car circle { transition: fill .6s, opacity .6s; }
@@ -499,6 +503,8 @@ class EvChargingPanel extends HTMLElement {
     this._ratingValue = h("span", { class: "value" });
     this._ratingUnit = h("span", { class: "unit" }, " g CO2/kWh ");
     this._ratingWord = h("span", { class: "chip" });
+    this._price = h("span", { class: "price-now" });
+    this._powerTable = this._powers(supply);
     this._marker = h("i");
     const colors = SCALE.map((c) => `rgb(${c.join(", ")})`).join(", ");
     const top = !supply.high
@@ -506,10 +512,11 @@ class EvChargingPanel extends HTMLElement {
       : `${this._number(supply.high)}, highest of the grid in the last 30 days`;
     return h("div", { class: "present" }, this._car,
       h("div", { class: "rating" }, this._ratingTitle,
-        h("div", {}, this._ratingValue, this._ratingUnit, this._ratingWord),
+        h("div", { class: "row" },
+          h("span", {}, this._ratingValue, this._ratingUnit, this._ratingWord), this._price),
         h("div", { class: "scale", "aria-hidden": "true", style: `background: linear-gradient(to right, ${colors})` }, this._marker),
         h("div", { class: "ends muted" }, h("span", {}, "0"), h("span", {}, top)),
-        this._batteryLine(now.battery)));
+        this._powerTable, this._batteryLine(now.battery)));
   }
 
   _batteryLine(battery) {
@@ -540,24 +547,64 @@ class EvChargingPanel extends HTMLElement {
       h("p", { class: "muted" }, `Usually lowest from ${clock(best)} to ${clock(best + BEST_HOURS)}. Average of the last 30 days, not a forecast.`));
   }
 
-  /** CO2 of the car's electricity in g/kWh, now or if it started charging. */
-  _intensity(charging) {
+  /**
+   * What a kWh into the car is made of: solar share, CO2 in g and price in €,
+   * each null if not known. power is what the car would take, or null for what
+   * it takes now.
+   */
+  _rate(power) {
     const { supply } = this._data;
-    const read = ({ entity, factor }) => {
+    const read = ({ entity, factor, eur }) => {
+      if (!entity) return eur ?? NaN;
       const state = this._hass.states[entity]?.state;
       return state === undefined || state === "" || factor === null ? NaN : Number(state) * factor;
     };
     const drawn = read(supply.car) || 0;
-    const car = charging ? drawn : supply.typical_w || ASSUMED_W;
-    const grid = gridPower(supply.policy, car, read(supply.grid) + car - drawn, read(supply.solar) || 0);
-    const fromGrid = grid === 0 ? 0 : grid * read(supply.co2);
-    const value = (fromGrid + (car - grid) * supply.solar_co2) / car;
-    return Number.isFinite(value) ? value : null;
+    const car = power ?? drawn;
+    const grid = gridPower(supply.policy, car, read(supply.grid) + car - drawn, read(supply.solar) || 0) / car;
+    // A source that gives nothing needs no reading.
+    const mix = (fromGrid, fromSolar) => {
+      const value = (grid && grid * fromGrid) + (grid === 1 ? 0 : (1 - grid) * fromSolar);
+      return Number.isFinite(value) ? value : null;
+    };
+    return {
+      solar: mix(0, 1),
+      co2: mix(read(supply.co2), supply.solar_co2),
+      price: mix(read(supply.prices.grid), read(supply.prices.solar)),
+    };
+  }
+
+  _priceText(price) {
+    return price === null ? NO_DATA : `${this._number(price, 2)} €`;
+  }
+
+  /** Compare charging at the lowest and highest power, if started now. */
+  _powers({ powers }) {
+    if (!powers.length) return null;
+    this._powerRows = powers.map((power) => {
+      const cells = [0, 1, 2].map(() => h("td", { class: "num" }));
+      return { power, cells, row: h("tr", {}, h("td", {}, `${this._number(power / 1000, 1)} kW`), cells) };
+    });
+    return h("table", { class: "powers" },
+      h("thead", {}, h("tr", {}, h("th", {}, "If started now at"),
+        ["Solar", "CO2/kWh", "Price/kWh"].map((t) => h("th", { class: "num" }, t)))),
+      h("tbody", {}, this._powerRows.map((r) => r.row)));
+  }
+
+  _updatePowers(charging) {
+    if (!this._powerTable) return;
+    this._powerTable.hidden = charging;
+    for (const { power, cells } of this._powerRows) {
+      const { solar, co2, price } = this._rate(power);
+      const texts = [this._percent(solar), co2 === null ? NO_DATA : `${this._number(co2)} g`, this._priceText(price)];
+      cells.forEach((cell, i) => { cell.textContent = texts[i]; });
+    }
   }
 
   _updateCar(connected, charging) {
     const high = this._data.supply.high || ASSUMED_HIGH;
-    const value = this._intensity(charging);
+    const { typical_w, powers } = this._data.supply;
+    const { co2: value, price } = this._rate(charging ? null : typical_w || powers[0] || ASSUMED_W);
     const known = value !== null;
     const share = known ? Math.max(0, Math.min(1, value / high)) : 0;
     const word = WORDS[Math.min(WORDS.length - 1, Math.floor(share * WORDS.length))];
@@ -568,6 +615,8 @@ class EvChargingPanel extends HTMLElement {
     this._ratingValue.textContent = known ? this._number(value) : "No CO2 reading";
     this._ratingUnit.hidden = this._ratingWord.hidden = this._marker.hidden = !known;
     this._ratingWord.textContent = word;
+    this._price.textContent = price === null ? "Price not known" : `${this._priceText(price)}/kWh`;
+    this._updatePowers(charging);
     this._marker.style.left = `${share * 100}%`;
     this._car.style.setProperty("--car", known ? scaleColor(value, high) : "var(--ink-2)");
     this._car.classList.toggle("connected", Boolean(connected));

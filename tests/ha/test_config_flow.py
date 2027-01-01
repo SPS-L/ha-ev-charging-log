@@ -201,3 +201,14 @@ async def test_price_address_must_be_a_web_address(hass, sensors, address):
     data = {**OPTIONS, const.CONF_PRICE_URL: address}
     result = await answer(hass.config_entries.flow, await start(hass), data)
     assert result["errors"] == {const.CONF_PRICE_URL: "wrong_url"}
+
+
+async def test_powers_of_the_charger(hass, setup):
+    flows = hass.config_entries.options
+    form = await change(hass, setup, "charging")
+    wrong = {**setup.options, const.CONF_MIN_POWER: 11, const.CONF_MAX_POWER: 3.6}
+    result = await answer(flows, form, wrong)
+    assert result["errors"] == {const.CONF_MAX_POWER: "max_below_min"}
+    await answer(flows, result, {**wrong, const.CONF_MIN_POWER: 3.6, const.CONF_MAX_POWER: 11})
+    await hass.async_block_till_done()
+    assert (setup.options[const.CONF_MIN_POWER], setup.options[const.CONF_MAX_POWER]) == (3.6, 11)

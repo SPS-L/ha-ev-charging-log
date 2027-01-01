@@ -46,13 +46,17 @@
           "phones": "Phones to ask",
           "policy": "Who gets the solar power first",
           "solar_co2": "CO2 of solar power",
-          "capacity_kwh": "Usable battery capacity"
+          "capacity_kwh": "Usable battery capacity",
+          "min_power_kw": "Lowest charging power",
+          "max_power_kw": "Highest charging power"
         },
         "data_description": {
           "phones": "These phones get a question when the car is plugged in and when it is unplugged. They need the Home Assistant app. Without a phone, enter the values on the EV charging page.",
           "policy": "House first: the car gets only the solar power the house does not use. Shared in proportion: both get the same share. Car first: the car gets the solar power before the house. Applies to new charges only.",
           "solar_co2": "Use 0 to count solar power as free of CO2, or about 40 to include the making of the panels. Applies to new charges only.",
-          "capacity_kwh": "Optional. The usable (net) capacity from the data sheet of the car. It is needed only to estimate the consumption from the battery and the charging losses."
+          "capacity_kwh": "Optional. The usable (net) capacity from the data sheet of the car. It is needed only to estimate the battery level, the consumption from the battery and the charging losses.",
+          "min_power_kw": "Optional. The slowest your car charges at home. The page shows what starting now would give at this power.",
+          "max_power_kw": "Optional. The fastest your car charges at home, for the same comparison."
         }
       },
       "price": {
@@ -86,6 +90,7 @@
       "not_found": "This entity does not exist.",
       "wrong_unit": "This sensor measures something else. Check its unit and choose another sensor.",
       "choose_unit": "The sensor reports no unit that can be used. Choose the unit from the list.",
+      "max_below_min": "The highest power must not be below the lowest.",
       "wrong_url": "Enter a full address that starts with http:// or https://."
     },
     "abort": {
@@ -148,13 +153,17 @@
           "phones": "Phones to ask",
           "policy": "Who gets the solar power first",
           "solar_co2": "CO2 of solar power",
-          "capacity_kwh": "Usable battery capacity"
+          "capacity_kwh": "Usable battery capacity",
+          "min_power_kw": "Lowest charging power",
+          "max_power_kw": "Highest charging power"
         },
         "data_description": {
           "phones": "These phones get a question when the car is plugged in and when it is unplugged. They need the Home Assistant app. Without a phone, enter the values on the EV charging page.",
           "policy": "House first: the car gets only the solar power the house does not use. Shared in proportion: both get the same share. Car first: the car gets the solar power before the house. Applies to new charges only.",
           "solar_co2": "Use 0 to count solar power as free of CO2, or about 40 to include the making of the panels. Applies to new charges only.",
-          "capacity_kwh": "Optional. The usable (net) capacity from the data sheet of the car. It is needed only to estimate the consumption from the battery and the charging losses."
+          "capacity_kwh": "Optional. The usable (net) capacity from the data sheet of the car. It is needed only to estimate the battery level, the consumption from the battery and the charging losses.",
+          "min_power_kw": "Optional. The slowest your car charges at home. The page shows what starting now would give at this power.",
+          "max_power_kw": "Optional. The fastest your car charges at home, for the same comparison."
         }
       },
       "price": {
@@ -188,6 +197,7 @@
       "not_found": "This entity does not exist.",
       "wrong_unit": "This sensor measures something else. Check its unit and choose another sensor.",
       "choose_unit": "The sensor reports no unit that can be used. Choose the unit from the list.",
+      "max_below_min": "The highest power must not be below the lowest.",
       "wrong_url": "Enter a full address that starts with http:// or https://."
     }
   },

@@ -223,6 +223,8 @@ async def _overview(hass, connection, msg, coordinator) -> dict[str, Any]:
             "policy": coordinator.options[CONF_POLICY],
             "solar_co2": coordinator.options[CONF_SOLAR_CO2],
             "typical_w": coordinator.typical_w,
+            "powers": coordinator.powers,
+            "prices": coordinator.price_sources,
             **asdict(grid),
         },
         "missing": [
