@@ -25,6 +25,11 @@ constraint-dependencies = [
     "cffi==2.0.0",
 ]
 
+# Home Assistant 2026.10.4 asks for Pillow 12.3.0, which has known security
+# faults. Home Assistant 2026.12.4 asks for this version.
+# TODO: remove once the test package brings Home Assistant 2026.12 or later.
+override-dependencies = ["pillow==13.0.0"]
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
