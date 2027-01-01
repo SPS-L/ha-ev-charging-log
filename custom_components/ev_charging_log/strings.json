@@ -2,43 +2,90 @@
   "config": {
     "step": {
       "user": {
-        "title": "EV Charging Log",
-        "description": "Choose the sensors. They can be changed later.",
+        "title": "Sensors",
+        "description": "Choose the sensors that measure your charger, your solar panels and the grid. The next step shows what each one reports right now, so you can check your choice. Everything can be changed later with the gear button.",
         "data": {
           "connected": "Car connected",
           "car_power": "Charging power",
           "counter": "Charger lifetime energy",
-          "pv_power": "PV generation power",
+          "pv_power": "Solar power",
           "grid_power": "Grid power",
-          "co2_intensity": "Grid CO2 intensity",
+          "co2_intensity": "CO2 intensity of the grid"
+        },
+        "data_description": {
+          "connected": "On while the cable is in the car, also when the car is not charging. A charging session starts and ends with this sensor.",
+          "car_power": "The power going to the car at this moment. It is used to share the solar power between the house and the car.",
+          "counter": "The total energy the charger has ever delivered. It only goes up and does not start again with each charge. The energy of a session is the difference between its end and its start.",
+          "pv_power": "The power your solar panels produce at this moment.",
+          "grid_power": "The power exchanged with the grid at this moment: above zero while you take from the grid, below zero while you give to it. A sensor with the opposite sign gives wrong solar shares.",
+          "co2_intensity": "How much CO2 each kWh from the grid causes, for example from the Electricity Maps integration. It is followed during the whole charge."
+        }
+      },
+      "units": {
+        "title": "Check the readings",
+        "description": "This is what your sensors report right now and how it is understood. Units such as W, kW, Wh and kWh are converted automatically. Choose a unit yourself only if the sensor reports none or a wrong one.",
+        "data": {
+          "car_power_unit": "Unit of the charging power",
+          "counter_unit": "Unit of the charger lifetime energy",
+          "pv_power_unit": "Unit of the solar power",
+          "grid_power_unit": "Unit of the grid power",
+          "co2_intensity_unit": "Unit of the CO2 intensity"
+        },
+        "data_description": {
+          "car_power_unit": "Now: {car_power_reading}. It should be close to zero while the car is not charging.",
+          "counter_unit": "Now: {counter_reading}. Compare it with the total in the app of your charger.",
+          "pv_power_unit": "Now: {pv_power_reading}. It should be close to zero at night.",
+          "grid_power_unit": "Now: {grid_power_reading}. Check that the direction is right.",
+          "co2_intensity_unit": "Now: {co2_intensity_reading}. Most grids are between 20 and 1000 g/kWh."
+        }
+      },
+      "charging": {
+        "title": "Phones and charging",
+        "description": "Choose who is asked for the km and the battery %, and how the solar power is counted.",
+        "data": {
           "phones": "Phones to ask",
           "policy": "Who gets the solar power first",
           "solar_co2": "CO2 of solar power",
-          "capacity_kwh": "Usable battery capacity",
-          "grid_price_sensor": "Grid price sensor",
-          "solar_price_sensor": "Solar price sensor",
-          "price_url": "Electricity price address"
+          "capacity_kwh": "Usable battery capacity"
         },
         "data_description": {
-          "connected": "On while the car is plugged in.",
-          "car_power": "In W.",
-          "counter": "Total energy the charger has ever delivered, in kWh.",
-          "pv_power": "In W.",
-          "grid_power": "In W. Positive is import, negative is export.",
-          "co2_intensity": "In gCO2eq/kWh.",
-          "phones": "These phones are asked for km and battery % when the car is plugged in or unplugged.",
-          "policy": "Applies to new charges only.",
-          "solar_co2": "Applies to new charges only.",
-          "capacity_kwh": "Needed only for the estimates of battery-side consumption and charging losses.",
-          "grid_price_sensor": "Optional. In EUR/kWh. Used instead of the price list on the dashboard.",
-          "solar_price_sensor": "Optional. In EUR/kWh. Used together with the grid price sensor.",
-          "price_url": "Optional. A web address that gives the current price. It is read once when a charge starts, and a changed price is added to the price list. For Cyprus: {price_example}"
+          "phones": "These phones get a question when the car is plugged in and when it is unplugged. They need the Home Assistant app. Without a phone, enter the values on the EV charging page.",
+          "policy": "House first: the car gets only the solar power the house does not use. Shared in proportion: both get the same share. Car first: the car gets the solar power before the house. Applies to new charges only.",
+          "solar_co2": "Use 0 to count solar power as free of CO2, or about 40 to include the making of the panels. Applies to new charges only.",
+          "capacity_kwh": "Optional. The usable (net) capacity from the data sheet of the car. It is needed only to estimate the consumption from the battery and the charging losses."
+        }
+      },
+      "price": {
+        "title": "Electricity price",
+        "description": "All fields are optional. To type the price yourself, leave them empty and use the Prices button on the EV charging page.",
+        "data": {
+          "price_url": "Electricity price address",
+          "grid_price_sensor": "Grid price sensor",
+          "solar_price_sensor": "Solar price sensor"
+        },
+        "data_description": {
+          "price_url": "A web address that gives the current price. It is read once when a charge starts, and a changed price is added to the price list. For Cyprus: {price_example}",
+          "grid_price_sensor": "For a price that changes during the day. It is followed during the whole charge and replaces the price list.",
+          "solar_price_sensor": "What a kWh of solar power costs you, for example the payment you lose by not selling it. Used together with the grid price sensor."
+        }
+      },
+      "price_units": {
+        "title": "Check the price readings",
+        "description": "This is what your price sensors report right now and how it is understood. Choose a unit yourself only if the sensor reports none or a wrong one.",
+        "data": {
+          "grid_price_sensor_unit": "Unit of the grid price",
+          "solar_price_sensor_unit": "Unit of the solar price"
+        },
+        "data_description": {
+          "grid_price_sensor_unit": "Now: {grid_price_sensor_reading}.",
+          "solar_price_sensor_unit": "Now: {solar_price_sensor_reading}."
         }
       }
     },
     "error": {
       "not_found": "This entity does not exist.",
-      "wrong_unit": "This entity has the wrong unit.",
+      "wrong_unit": "This sensor measures something else. Check its unit and choose another sensor.",
+      "choose_unit": "The sensor reports no unit that can be used. Choose the unit from the list.",
       "wrong_url": "Enter a full address that starts with http:// or https://."
     },
     "abort": {
@@ -49,41 +96,98 @@
     "step": {
       "init": {
         "title": "EV Charging Log",
+        "description": "What do you want to change?",
+        "menu_options": {
+          "sensors": "Sensors and units",
+          "charging": "Phones, solar power and battery",
+          "price": "Electricity price"
+        }
+      },
+      "sensors": {
+        "title": "Sensors",
+        "description": "Choose the sensors that measure your charger, your solar panels and the grid. The next step shows what each one reports right now, so you can check your choice. Everything can be changed later with the gear button.",
         "data": {
           "connected": "Car connected",
           "car_power": "Charging power",
           "counter": "Charger lifetime energy",
-          "pv_power": "PV generation power",
+          "pv_power": "Solar power",
           "grid_power": "Grid power",
-          "co2_intensity": "Grid CO2 intensity",
+          "co2_intensity": "CO2 intensity of the grid"
+        },
+        "data_description": {
+          "connected": "On while the cable is in the car, also when the car is not charging. A charging session starts and ends with this sensor.",
+          "car_power": "The power going to the car at this moment. It is used to share the solar power between the house and the car.",
+          "counter": "The total energy the charger has ever delivered. It only goes up and does not start again with each charge. The energy of a session is the difference between its end and its start.",
+          "pv_power": "The power your solar panels produce at this moment.",
+          "grid_power": "The power exchanged with the grid at this moment: above zero while you take from the grid, below zero while you give to it. A sensor with the opposite sign gives wrong solar shares.",
+          "co2_intensity": "How much CO2 each kWh from the grid causes, for example from the Electricity Maps integration. It is followed during the whole charge."
+        }
+      },
+      "units": {
+        "title": "Check the readings",
+        "description": "This is what your sensors report right now and how it is understood. Units such as W, kW, Wh and kWh are converted automatically. Choose a unit yourself only if the sensor reports none or a wrong one.",
+        "data": {
+          "car_power_unit": "Unit of the charging power",
+          "counter_unit": "Unit of the charger lifetime energy",
+          "pv_power_unit": "Unit of the solar power",
+          "grid_power_unit": "Unit of the grid power",
+          "co2_intensity_unit": "Unit of the CO2 intensity"
+        },
+        "data_description": {
+          "car_power_unit": "Now: {car_power_reading}. It should be close to zero while the car is not charging.",
+          "counter_unit": "Now: {counter_reading}. Compare it with the total in the app of your charger.",
+          "pv_power_unit": "Now: {pv_power_reading}. It should be close to zero at night.",
+          "grid_power_unit": "Now: {grid_power_reading}. Check that the direction is right.",
+          "co2_intensity_unit": "Now: {co2_intensity_reading}. Most grids are between 20 and 1000 g/kWh."
+        }
+      },
+      "charging": {
+        "title": "Phones and charging",
+        "description": "Choose who is asked for the km and the battery %, and how the solar power is counted.",
+        "data": {
           "phones": "Phones to ask",
           "policy": "Who gets the solar power first",
           "solar_co2": "CO2 of solar power",
-          "capacity_kwh": "Usable battery capacity",
-          "grid_price_sensor": "Grid price sensor",
-          "solar_price_sensor": "Solar price sensor",
-          "price_url": "Electricity price address"
+          "capacity_kwh": "Usable battery capacity"
         },
         "data_description": {
-          "connected": "On while the car is plugged in.",
-          "car_power": "In W.",
-          "counter": "Total energy the charger has ever delivered, in kWh.",
-          "pv_power": "In W.",
-          "grid_power": "In W. Positive is import, negative is export.",
-          "co2_intensity": "In gCO2eq/kWh.",
-          "phones": "These phones are asked for km and battery % when the car is plugged in or unplugged.",
-          "policy": "Applies to new charges only.",
-          "solar_co2": "Applies to new charges only.",
-          "capacity_kwh": "Needed only for the estimates of battery-side consumption and charging losses.",
-          "grid_price_sensor": "Optional. In EUR/kWh. Used instead of the price list on the dashboard.",
-          "solar_price_sensor": "Optional. In EUR/kWh. Used together with the grid price sensor.",
-          "price_url": "Optional. A web address that gives the current price. It is read once when a charge starts, and a changed price is added to the price list. For Cyprus: {price_example}"
+          "phones": "These phones get a question when the car is plugged in and when it is unplugged. They need the Home Assistant app. Without a phone, enter the values on the EV charging page.",
+          "policy": "House first: the car gets only the solar power the house does not use. Shared in proportion: both get the same share. Car first: the car gets the solar power before the house. Applies to new charges only.",
+          "solar_co2": "Use 0 to count solar power as free of CO2, or about 40 to include the making of the panels. Applies to new charges only.",
+          "capacity_kwh": "Optional. The usable (net) capacity from the data sheet of the car. It is needed only to estimate the consumption from the battery and the charging losses."
+        }
+      },
+      "price": {
+        "title": "Electricity price",
+        "description": "All fields are optional. To type the price yourself, leave them empty and use the Prices button on the EV charging page.",
+        "data": {
+          "price_url": "Electricity price address",
+          "grid_price_sensor": "Grid price sensor",
+          "solar_price_sensor": "Solar price sensor"
+        },
+        "data_description": {
+          "price_url": "A web address that gives the current price. It is read once when a charge starts, and a changed price is added to the price list. For Cyprus: {price_example}",
+          "grid_price_sensor": "For a price that changes during the day. It is followed during the whole charge and replaces the price list.",
+          "solar_price_sensor": "What a kWh of solar power costs you, for example the payment you lose by not selling it. Used together with the grid price sensor."
+        }
+      },
+      "price_units": {
+        "title": "Check the price readings",
+        "description": "This is what your price sensors report right now and how it is understood. Choose a unit yourself only if the sensor reports none or a wrong one.",
+        "data": {
+          "grid_price_sensor_unit": "Unit of the grid price",
+          "solar_price_sensor_unit": "Unit of the solar price"
+        },
+        "data_description": {
+          "grid_price_sensor_unit": "Now: {grid_price_sensor_reading}.",
+          "solar_price_sensor_unit": "Now: {solar_price_sensor_reading}."
         }
       }
     },
     "error": {
       "not_found": "This entity does not exist.",
-      "wrong_unit": "This entity has the wrong unit.",
+      "wrong_unit": "This sensor measures something else. Check its unit and choose another sensor.",
+      "choose_unit": "The sensor reports no unit that can be used. Choose the unit from the list.",
       "wrong_url": "Enter a full address that starts with http:// or https://."
     }
   },

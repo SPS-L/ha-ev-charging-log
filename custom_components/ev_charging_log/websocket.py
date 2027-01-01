@@ -189,6 +189,7 @@ async def _overview(hass, connection, msg, coordinator) -> dict[str, Any]:
             "energy_kwh": current.energy_kwh if current else None,
             "solar_share": current.solar_kwh / charged if charged else None,
             "power_entity": coordinator.options[CONF_CAR_POWER],
+            "watts_per_unit": coordinator.scale(CONF_CAR_POWER),
         },
         "missing": [
             {"id": r.id, "start": r.start.isoformat(), "kind": r.kind, "fields": fields}

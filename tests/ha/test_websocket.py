@@ -84,6 +84,7 @@ async def test_overview_with_empty_log(call, view):
     assert result["now"] == {
         "connected": False, "id": None, "since": None, "energy_kwh": None,
         "solar_share": None, "power_entity": CAR,
+        "watts_per_unit": 1,
     }
 
 

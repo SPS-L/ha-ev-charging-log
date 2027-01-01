@@ -48,7 +48,7 @@ Costs are in euro.
 ### First setup
 
 1. Open Settings, Devices & services, Add integration, and choose **EV Charging Log**.
-2. Choose your sensors and the phones to ask, and submit.
+2. Choose your sensors, check their readings, and choose the phones to ask and where the electricity price comes from.
 3. Open **EV charging** in the sidebar, press **Prices** and enter your electricity price, unless you chose an address that gives it. Without a price, costs stay empty.
 
 ## Updates
@@ -57,24 +57,28 @@ Each new version is published as a release. If you installed from the Marketplac
 
 ## Settings
 
-All settings can be changed later with the gear button of the integration.
+All settings can be changed later with the gear button of the integration. It opens a menu with three groups: sensors and units, phones with solar power and battery, and electricity price.
 
-| Setting | Meaning | Unit |
+| Setting | Meaning | Units |
 |---|---|---|
-| Car connected | On while the car is plugged in | on/off |
-| Charging power | Power going to the car | W |
-| Charger lifetime energy | Total energy the charger has ever delivered | kWh |
-| PV generation power | Power from the panels | W |
-| Grid power | Positive is import, negative is export | W |
-| Grid CO2 intensity | For example from Electricity Maps | gCO2eq/kWh |
+| Car connected | On while the cable is in the car, also when it is not charging | on/off |
+| Charging power | Power going to the car | W, kW, MW |
+| Charger lifetime energy | Total energy the charger has ever delivered | Wh, kWh, MWh |
+| Solar power | Power from the panels | W, kW, MW |
+| Grid power | Above zero while you take from the grid, below zero while you give to it | W, kW, MW |
+| CO2 intensity of the grid | For example from Electricity Maps | g/kWh, kg/kWh, kg/MWh |
 | Phones to ask | Who gets the questions | |
 | Who gets the solar power first | House first, shared in proportion, or car first | |
 | CO2 of solar power | 0 by default | g/kWh |
 | Usable battery capacity | Optional, needed only for the estimates of battery-side consumption and losses | kWh |
-| Grid and solar price sensors | Optional, used instead of the price list | EUR/kWh |
-| Electricity price address | Optional, a web address that gives the current price | EUR/kWh |
+| Electricity price address | Optional, a web address that gives the current price | €/kWh |
+| Grid and solar price sensors | Optional, used instead of the price list | €/kWh, cent/kWh, €/MWh |
 
 The battery capacity changes the estimates of all charges. A change of sensors also applies to the charge in progress. The solar rule and the CO2 of solar power affect new charges only.
+
+### Units
+
+The integration reads the unit that each sensor reports and converts it. After you choose the sensors, the screen **Check the readings** shows what each one reports right now and how it is understood, for example "3.6 kW, read as 3600 W". If a sensor reports no unit or a wrong one, choose the right unit there. Without a usable unit the values are ignored, and a warning is written to the log.
 
 ### Electricity price
 
@@ -162,4 +166,4 @@ Both are independent services with their own terms. They are not connected with 
 
 ## Licence
 
-EV Charging Log is made by the [Sustainable Power Systems Lab (SPS-L)](https://sps-lab.org) and released under the [MIT licence](LICENSE).
+EV Charging Log is made by the [Sustainable Power Systems Lab (SPS-L)](https://sps-lab.org) and released under the [MIT licence](LICENSE). The SPS-L logo belongs to the Sustainable Power Systems Lab.

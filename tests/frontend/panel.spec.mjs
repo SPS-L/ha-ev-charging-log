@@ -255,6 +255,11 @@ page("updates continue after a restart of Home Assistant", "", async (tab) => {
   await tab.waitForFunction((n) => window.calls.filter((c) => c.type.endsWith("overview")).length > n, before);
 });
 
+page("charging power in kW is shown in kW", "?log=kw", async (tab) => {
+  await tab.evaluate(() => window.setPower(3.9));
+  await tab.getByText("Charging 3.9 kW").waitFor();
+});
+
 page("a failed price update is shown", "?log=noprice", async (tab) => {
   assert.match(await tab.locator(".remarks").innerText(), /could not be updated: the service could not be reached/);
 });

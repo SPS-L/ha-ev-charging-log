@@ -56,7 +56,7 @@ async def test_nightly_dropout_mid_session(hass, setup, freezer):
         hass.states.async_set(entity, "unavailable")
     freezer.tick(1800)
     hass.states.async_set(CONNECTED, "on")
-    set_number(hass, COUNTER, 5002)
+    hass.states.async_set(COUNTER, "5002", {"unit_of_measurement": "kWh"})
     await hass.async_block_till_done()
     [r] = setup.runtime_data.store.records
     assert r.energy_kwh == pytest.approx(2) and r.end is None

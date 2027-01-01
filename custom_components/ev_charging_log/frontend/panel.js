@@ -410,8 +410,8 @@ class EvChargingPanel extends HTMLElement {
   /** Show the live state, which changes far more often than the log. */
   _updateNow() {
     if (!this._nowText || !this._data) return;
-    const { connected, power_entity } = this._data.now;
-    const power = Number(this._hass.states[power_entity]?.state);
+    const { connected, power_entity, watts_per_unit } = this._data.now;
+    const power = Number(this._hass.states[power_entity]?.state) * watts_per_unit;
     let text = "Car not plugged in";
     if (connected === null) text = "Charger not available";
     else if (connected && power > 100) text = `Charging ${this._number(power / 1000, 1)} kW`;

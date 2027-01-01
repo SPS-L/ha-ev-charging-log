@@ -62,8 +62,8 @@ export function overview(msg, log) {
     earlier: view === "lifetime" || none || anchor < "2027-01-01" ? null : view === "year" ? "2026-01-01" : "2026-12-01",
     later: view !== "lifetime" && anchor < "2027-01-01" ? "2027-01-01" : null,
     now: none
-      ? { connected: false, id: null, since: null, energy_kwh: null, solar_share: null, power_entity: "sensor.power" }
-      : { connected: true, id: "r4", since: records[4].start, energy_kwh: 4.6, solar_share: 0, power_entity: "sensor.power" },
+      ? { connected: false, id: null, since: null, energy_kwh: null, solar_share: null, power_entity: "sensor.power", watts_per_unit: log === "kw" ? 1000 : 1 }
+      : { connected: true, id: "r4", since: records[4].start, energy_kwh: 4.6, solar_share: 0, power_entity: "sensor.power", watts_per_unit: log === "kw" ? 1000 : 1 },
     missing: none ? [] : [{ id: "r4", start: records[4].start, kind: "home", fields: ["km", "start_pct"] }],
     period: none ? empty : figures(view),
     previous: none || view === "lifetime" || anchor < "2027-01-01" ? null : { ...figures(view), kwh_per_100km: 15.4, solar_share: 0.25, cost_per_100km: null },

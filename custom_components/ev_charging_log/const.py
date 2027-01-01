@@ -18,6 +18,25 @@ CONF_GRID_PRICE_SENSOR = "grid_price_sensor"
 CONF_SOLAR_PRICE_SENSOR = "solar_price_sensor"
 CONF_PRICE_URL = "price_url"
 
+# The screens of the settings.
+UNIT_FIELDS = (CONF_CAR_POWER, CONF_COUNTER, CONF_PV, CONF_GRID, CONF_INTENSITY)
+SENSOR_FIELDS = (CONF_CONNECTED, *UNIT_FIELDS)
+CHARGING_FIELDS = (CONF_PHONES, CONF_POLICY, CONF_SOLAR_CO2, CONF_CAPACITY)
+PRICE_SENSORS = (CONF_GRID_PRICE_SENSOR, CONF_SOLAR_PRICE_SENSOR)
+PRICE_FIELDS = (CONF_PRICE_URL, *PRICE_SENSORS)
+
+# Choice of the settings that follows the unit reported by the sensor.
+AS_REPORTED = "as_reported"
+
+
+def unit_key(field: str) -> str:
+    """Return the option with the unit chosen for a sensor.
+
+    The option is missing while the reported unit is used.
+    """
+    return f"{field}_unit"
+
+
 # Shown in the settings as an example.
 PRICE_EXAMPLE = "https://electricity-calculator.cy/api/getCurrentRate?tariffCode=01"
 PRICE_UNITS = ("€/kWh", "EUR/kWh")

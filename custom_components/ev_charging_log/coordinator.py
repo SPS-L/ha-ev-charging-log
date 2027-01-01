@@ -6,14 +6,14 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 from functools import partial
-from math import isfinite
+import logging
 from typing import Any
 import uuid
 
 from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.statistics import statistics_during_period
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import Event, EventStateChangedData, HomeAssistant, State, callback
+from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
     async_track_state_change_event,
@@ -34,6 +34,7 @@ from .const import (
     CONF_SOLAR_CO2,
     CONF_SOLAR_PRICE_SENSOR,
     SIGNAL_CHANGED,
+    unit_key,
 )
 from .core.models import Record
 from .core.stats import Analysis, Period, analyse, estimate_external_kwh, period
@@ -42,6 +43,9 @@ from .core.validation import Problem
 from .prices import PriceUpdater
 from .prompts import Prompts
 from .store import LogStore
+from .units import factor, number, unit_in_use
+
+_LOGGER = logging.getLogger(__name__)
 
 type EvConfigEntry = ConfigEntry[Coordinator]
 
@@ -68,14 +72,6 @@ MEASURED = (
 )
 
 
-def _number(state: State | None) -> float | None:
-    try:
-        value = float(state.state) if state else None
-    except ValueError:
-        return None
-    return value if value is not None and isfinite(value) else None
-
-
 class Coordinator:
     """Runs the log for one config entry."""
 
@@ -92,6 +88,7 @@ class Coordinator:
         self._unsubscribe: list[Callable[[], None]] = []
         self._analysis: Analysis | None = None
         self._periods: dict[tuple[str, date], Period] = {}
+        self._without_unit: set[str] = set()
 
     async def async_start(self) -> None:
         """Load the log and follow the sensors."""
@@ -100,7 +97,13 @@ class Coordinator:
             self.options[CONF_POLICY],
             self.options[CONF_SOLAR_CO2],
             self.store.tracker_state,
-            self.options[CONF_COUNTER],
+            # Another unit makes the values as different as another counter.
+            " ".join(
+                filter(
+                    None,
+                    map(self.options.get, (CONF_COUNTER, unit_key(CONF_COUNTER))),
+                )
+            ),
         )
         self.store.tracker_source = self.tracker.to_json
         entities = {self.options[CONF_CONNECTED], self.options[CONF_COUNTER]}
@@ -214,6 +217,29 @@ class Coordinator:
         else:
             self._read_power(when)
 
+    def scale(self, field: str) -> float | None:
+        """Return the factor from the unit of a sensor to the unit of the log."""
+        state = self.hass.states.get(self.options[field])
+        return factor(field, unit_in_use(self.options, field, state))
+
+    def _read(self, field: str) -> float | None:
+        """Return the present value of a sensor in the unit of the log."""
+        if not (entity := self.options.get(field)):
+            return None
+        value = number(self.hass.states.get(entity))
+        if value is None:
+            return None
+        if (scale := self.scale(field)) is not None:
+            return value * scale
+        if field not in self._without_unit:
+            self._without_unit.add(field)
+            _LOGGER.warning(
+                "%s has no usable unit, so its values are ignored. Choose the unit"
+                " in the settings of EV Charging Log",
+                entity,
+            )
+        return None
+
     def _read_connected(self, when: datetime) -> None:
         state = self.hass.states.get(self.options[CONF_CONNECTED])
         value = {"on": True, "off": False}.get(state.state) if state else None
@@ -221,7 +247,7 @@ class Coordinator:
             self._handle(event)
 
     def _read_counter(self, when: datetime) -> None:
-        kwh = _number(self.hass.states.get(self.options[CONF_COUNTER]))
+        kwh = self._read(CONF_COUNTER)
         for event in self.tracker.counter(when, kwh):
             self._handle(event)
         record = self.tracker.open_record or self.tracker.last_closed
@@ -230,13 +256,7 @@ class Coordinator:
             self.changed()
 
     def _read_power(self, when: datetime) -> None:
-        self.tracker.power(
-            when,
-            *(
-                _number(self.hass.states.get(entity)) if entity else None
-                for entity in map(self.options.get, POWER_INPUTS)
-            ),
-        )
+        self.tracker.power(when, *map(self._read, POWER_INPUTS))
 
     def _merge(self, measured: Record) -> bool:
         """Copy measured values to the log. Return whether anything changed."""
@@ -372,9 +392,10 @@ class Coordinator:
             {"mean"},
         )
         means = [r["mean"] for r in rows.get(entity, []) if r["mean"] is not None]
-        if means:
-            return sum(means) / len(means)
-        return _number(self.hass.states.get(entity))
+        scale = self.scale(CONF_INTENSITY)
+        if means and scale is not None:
+            return sum(means) / len(means) * scale
+        return self._read(CONF_INTENSITY)
 
     def _refresh_estimates(self) -> None:
         """Recalculate external charges from the home sessions before them."""
