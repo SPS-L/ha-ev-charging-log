@@ -1,0 +1,14 @@
+{
+  "domain": "ev_charging_log",
+  "name": "EV Charging Log",
+  "codeowners": ["@SPS-L"],
+  "config_flow": true,
+  "dependencies": ["http", "frontend", "panel_custom", "websocket_api", "recorder"],
+  "documentation": "https://github.com/SPS-L/ha-ev-charging-log",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/SPS-L/ha-ev-charging-log/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "1.0.0"
+}

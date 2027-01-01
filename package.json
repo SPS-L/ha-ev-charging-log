@@ -1,0 +1,11 @@
+{
+  "name": "ev-charging-log-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/frontend/*.spec.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1"
+  }
+}

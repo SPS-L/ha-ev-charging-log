@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { margin: 0; font-family: Roboto, system-ui, sans-serif; }
+  body {
+    --primary-background-color: #fafafa; --card-background-color: #ffffff;
+    --primary-text-color: #212121; --secondary-text-color: #5f6368;
+    --divider-color: #e0e0e0; --primary-color: #0277bd; --text-primary-color: #ffffff;
+    --error-color: #c62828; --app-header-background-color: #0277bd; --app-header-text-color: #ffffff;
+  }
+  body.dark {
+    --primary-background-color: #111111; --card-background-color: #1c1c1c;
+    --primary-text-color: #e1e1e1; --secondary-text-color: #9b9b9b;
+    --divider-color: #333333; --primary-color: #4fc3f7; --text-primary-color: #111111;
+    --error-color: #ef9a9a; --app-header-background-color: #1c1c1c; --app-header-text-color: #e1e1e1;
+  }
+</style>
+<body></body>
+<script type="module">
+  import { overview } from "./sample.js";
+  const query = new URLSearchParams(location.search);
+  const dark = query.has("dark");
+  document.body.classList.toggle("dark", dark);
+  window.calls = [];
+  window.answers = {};
+  const answer = (msg) => {
+    const name = msg.type.split("/")[1];
+    const fixed = window.answers[name];
+    if (fixed) return typeof fixed === "function" ? fixed(msg) : fixed;
+    if (name === "overview") return overview(msg, query.get("log") || "full");
+    if (name === "prices_get") return { prices: [{ valid_from: "2026-01-01", grid_eur: 0.3, solar_eur: 0 }] };
+    return { problems: [], prices: [] };
+  };
+  const hass = {
+    language: "en", locale: { language: "en" }, config: { time_zone: "Europe/Athens" },
+    themes: { darkMode: dark },
+    states: { "sensor.power": { state: "3900", attributes: {} } },
+    callWS: async (msg) => { window.calls.push(msg); return structuredClone(answer(msg)); },
+    connection: {
+      subscribeMessage: async (callback, msg) => {
+        window.calls.push(msg);
+        if (window.refuse) throw { code: "unknown_command", message: "Unknown command." };
+        window.notify = callback;
+        return async () => {};
+      },
+      addEventListener: (name, callback) => { window.reconnect = callback; },
+      removeEventListener: () => {},
+    },
+  };
+  await import("../../custom_components/ev_charging_log/frontend/panel.js");
+  const panel = document.createElement("ev-charging-panel");
+  panel.narrow = innerWidth < 870;
+  panel.hass = hass;
+  window.setPower = (w) => { panel.hass = { ...hass, states: { "sensor.power": { state: String(w) } } }; };
+  document.body.append(panel);
+</script>
+</html>

@@ -1,0 +1,142 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "EV Charging Log",
+        "description": "Choose the sensors. They can be changed later.",
+        "data": {
+          "connected": "Car connected",
+          "car_power": "Charging power",
+          "counter": "Charger lifetime energy",
+          "pv_power": "PV generation power",
+          "grid_power": "Grid power",
+          "co2_intensity": "Grid CO2 intensity",
+          "phones": "Phones to ask",
+          "policy": "Who gets the solar power first",
+          "solar_co2": "CO2 of solar power",
+          "capacity_kwh": "Usable battery capacity",
+          "grid_price_sensor": "Grid price sensor",
+          "solar_price_sensor": "Solar price sensor",
+          "price_url": "Electricity price address"
+        },
+        "data_description": {
+          "connected": "On while the car is plugged in.",
+          "car_power": "In W.",
+          "counter": "Total energy the charger has ever delivered, in kWh.",
+          "pv_power": "In W.",
+          "grid_power": "In W. Positive is import, negative is export.",
+          "co2_intensity": "In gCO2eq/kWh.",
+          "phones": "These phones are asked for km and battery % when the car is plugged in or unplugged.",
+          "policy": "Applies to new charges only.",
+          "solar_co2": "Applies to new charges only.",
+          "capacity_kwh": "Needed only for the estimates of battery-side consumption and charging losses.",
+          "grid_price_sensor": "Optional. In EUR/kWh. Used instead of the price list on the dashboard.",
+          "solar_price_sensor": "Optional. In EUR/kWh. Used together with the grid price sensor.",
+          "price_url": "Optional. A web address that gives the current price. It is read once when a charge starts, and a changed price is added to the price list. For Cyprus: {price_example}"
+        }
+      }
+    },
+    "error": {
+      "not_found": "This entity does not exist.",
+      "wrong_unit": "This entity has the wrong unit.",
+      "wrong_url": "Enter a full address that starts with http:// or https://."
+    },
+    "abort": {
+      "single_instance_allowed": "Already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "EV Charging Log",
+        "data": {
+          "connected": "Car connected",
+          "car_power": "Charging power",
+          "counter": "Charger lifetime energy",
+          "pv_power": "PV generation power",
+          "grid_power": "Grid power",
+          "co2_intensity": "Grid CO2 intensity",
+          "phones": "Phones to ask",
+          "policy": "Who gets the solar power first",
+          "solar_co2": "CO2 of solar power",
+          "capacity_kwh": "Usable battery capacity",
+          "grid_price_sensor": "Grid price sensor",
+          "solar_price_sensor": "Solar price sensor",
+          "price_url": "Electricity price address"
+        },
+        "data_description": {
+          "connected": "On while the car is plugged in.",
+          "car_power": "In W.",
+          "counter": "Total energy the charger has ever delivered, in kWh.",
+          "pv_power": "In W.",
+          "grid_power": "In W. Positive is import, negative is export.",
+          "co2_intensity": "In gCO2eq/kWh.",
+          "phones": "These phones are asked for km and battery % when the car is plugged in or unplugged.",
+          "policy": "Applies to new charges only.",
+          "solar_co2": "Applies to new charges only.",
+          "capacity_kwh": "Needed only for the estimates of battery-side consumption and charging losses.",
+          "grid_price_sensor": "Optional. In EUR/kWh. Used instead of the price list on the dashboard.",
+          "solar_price_sensor": "Optional. In EUR/kWh. Used together with the grid price sensor.",
+          "price_url": "Optional. A web address that gives the current price. It is read once when a charge starts, and a changed price is added to the price list. For Cyprus: {price_example}"
+        }
+      }
+    },
+    "error": {
+      "not_found": "This entity does not exist.",
+      "wrong_unit": "This entity has the wrong unit.",
+      "wrong_url": "Enter a full address that starts with http:// or https://."
+    }
+  },
+  "selector": {
+    "policy": {
+      "options": {
+        "house_first": "House first",
+        "proportional": "Shared in proportion",
+        "car_first": "Car first"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "kwh_per_100km_month": {
+        "name": "Consumption this month"
+      },
+      "kwh_per_100km_lifetime": {
+        "name": "Consumption lifetime"
+      },
+      "co2_per_100km_month": {
+        "name": "CO2 this month"
+      },
+      "co2_per_100km_lifetime": {
+        "name": "CO2 lifetime"
+      },
+      "cost_per_100km_month": {
+        "name": "Cost this month"
+      },
+      "cost_per_100km_lifetime": {
+        "name": "Cost lifetime"
+      },
+      "solar_share_month": {
+        "name": "Solar share this month"
+      },
+      "solar_share_lifetime": {
+        "name": "Solar share lifetime"
+      },
+      "battery_health": {
+        "name": "Battery health"
+      },
+      "session_energy": {
+        "name": "Current session"
+      },
+      "missing_entries": {
+        "name": "Missing entries"
+      }
+    }
+  },
+  "issues": {
+    "price_update_failed": {
+      "title": "The electricity price could not be updated",
+      "description": "EV Charging Log could not read the current electricity price: {reason}. It keeps using the last price and tries again when the next charge starts. This message disappears after a successful check. You can enter a price yourself with the Prices button of the EV charging page, or change the address in the settings of the integration."
+    }
+  }
+}
