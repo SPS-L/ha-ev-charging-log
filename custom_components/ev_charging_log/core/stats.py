@@ -48,6 +48,8 @@ class Analysis:
     intervals: list[Interval] = field(default_factory=list)
     flags: dict[str, set[str]] = field(default_factory=dict)
     kwh_per_pct: float | None = None
+    # Whether kwh_per_pct rests on too few points to be reliable.
+    provisional: bool = True
 
 
 @dataclass
@@ -198,7 +200,7 @@ def analyse(
             segment = _Segment()
         _charge(r, co2, cost, record_cost(r, prices, tz))
         previous = r
-    result.kwh_per_pct, _ = _kwh_per_pct(home)
+    result.kwh_per_pct, result.provisional = _kwh_per_pct(home)
     return result
 
 

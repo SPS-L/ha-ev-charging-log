@@ -272,3 +272,46 @@ def test_energy_of_an_outage_is_a_gap_when_power_returns_first():
     assert record.gap_kwh == pytest.approx(16, abs=0.01)
     assert record.solar_kwh == pytest.approx(20, abs=0.01)
     assert LARGE_GAP in record.flags
+
+
+def deleted(car_w):
+    """A tracker whose open session has been deleted at a charging power."""
+    t = idle()
+    [started] = t.connected(at(0), True)
+    t.power(at(0), car_w, car_w, 0, 1000)
+    t.forget(started.record.id)
+    return t
+
+
+def test_charging_after_a_deleted_session_starts_a_new_one():
+    t = deleted(0)
+    assert t.open_record is None
+    assert t.power(at(60), 0, 0, 0, 1000) == []
+    [started] = t.power(at(3600), 4000, 4000, 0, 1000)
+    assert (started.kind, started.record.start, started.record.flags) == ("started", at(3600), set())
+    t.counter(at(7200), 5004)
+    [ended] = t.connected(at(7200), False)
+    assert ended.record.energy_kwh == pytest.approx(4)
+
+
+def test_charge_deleted_while_charging_returns_only_after_a_pause():
+    t = deleted(4000)
+    assert t.power(at(60), 3900, 3900, 0, 1000) == []
+    assert t.counter(at(90), 5001) == []
+    assert t.power(at(120), None, None, None, None) == []
+    assert t.power(at(150), 3900, 3900, 0, 1000) == []
+    assert t.power(at(180), 0, 0, 0, 1000) == []
+    assert kinds(t.power(at(600), 3900, 3900, 0, 1000)) == ["started"]
+
+
+def test_deleted_session_survives_a_restart():
+    t = restart(deleted(0))
+    assert t.connected(at(60), True) == []
+    assert kinds(t.power(at(120), 4000, 4000, 0, 1000)) == ["started"]
+
+
+def test_unplugging_ends_the_wait_after_a_delete():
+    t = deleted(0)
+    assert t.connected(at(60), False) == []
+    assert t.power(at(90), 4000, 4000, 0, 1000) == []
+    assert kinds(t.connected(at(120), True)) == ["started"]

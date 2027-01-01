@@ -9,11 +9,12 @@ Made by the [Sustainable Power Systems Lab (SPS-L)](https://sps-lab.org).
 ## What it does
 
 - **Logs each charge by itself.** A session opens when the car is plugged in and closes when it is unplugged. Restarts of Home Assistant do not split a session.
+- **Shows how clean the electricity is right now.** A car at the top of the page turns from green to red with the CO2 of its electricity. When it is not charging, the colour shows what starting now would give.
 - **Separates solar from grid.** The charged energy is split between the panels and the grid, and the CO2 of the grid part follows the grid intensity at each moment.
 - **Asks for what it cannot measure.** The chosen phones are asked for km and % at plug-in and for the % at unplug. You reply inside the notification, for example `45210 34`. A value that looks wrong is refused with the reason.
 - **Shows the results.** A page called **EV charging** in the sidebar has the figures, charts and log for a month, a year or the whole life of the log.
 - **Follows the battery health** over the years, from the energy needed per battery %.
-- **Lets you correct the log.** Any record can be edited, undone or deleted, and charges made away from home can be added.
+- **Lets you correct the log.** Any record can be edited, undone or deleted, and charges made away from home can be added. If you delete the charge in progress, a new one is logged when the car stops and starts charging again.
 
 It does not control the charger.
 
@@ -121,6 +122,13 @@ The page says so when a figure is provisional, estimated or incomplete. Driving 
 
 Battery health needs 10 qualifying charges before it shows anything, and a year or more before a trend means something.
 
+## The car at the top of the page
+
+- **Colour:** the CO2 of each kWh that goes into the car. 0 is green, and the highest value of your grid in the last 30 days is red. The value and a word (Clean, Medium, Dirty) are always shown next to it. The car is grey when there is no reading. The small cars in the list of charges use the same colours.
+- **While the car is not charging:** the colour shows what starting now would give, with the average power of your last five home charges, or 3.7 kW before the first one. It uses your rule for who gets the solar power first.
+- **Battery level:** the coloured part of the car is the estimated level during a charge: start % + energy so far ÷ kWh per %. The kWh per % comes from your own charges once they add up to 40 battery points. Until then it comes from the battery capacity in the settings, assuming 10% losses. Without the start % only the added points are shown. An end % that you type replaces the estimate.
+- **Usual CO2 by hour:** the average of each hour of the day over the last 30 days of your Home Assistant history. It is not a forecast. It appears once there are at least three days of history.
+
 ## Sensors
 
 The main figures are also ordinary sensors, for other dashboards and automations: consumption, CO2, cost and solar share for this month and for the lifetime, battery health, energy of the current session, and the number of charges with missing entries.
@@ -129,7 +137,7 @@ The main figures are also ordinary sensors, for other dashboards and automations
 
 Everything stays in your Home Assistant. The integration sends nothing to SPS-L. It contacts an outside service only if you enter an electricity price address, and then it only asks for the price. Questions to phones go through the Home Assistant companion app.
 
-The log and the prices are in the file `.storage/ev_charging_log` of the Home Assistant configuration folder, and the settings are kept with those of your other integrations. Every backup that includes the Home Assistant settings contains both. An update does not touch them. The log does not depend on the recorder history.
+The log and the prices are in the file `.storage/ev_charging_log` of the Home Assistant configuration folder, and the settings are kept with those of your other integrations. Every backup that includes the Home Assistant settings contains both. An update does not touch them. The log does not depend on the recorder history. Only the usual CO2 by hour and the top of the colour scale use it.
 
 **Export CSV** on the page saves all records for a spreadsheet. Removing the integration keeps the log, and adding it again continues with the same records. Anyone who can sign in to your Home Assistant can see and edit the log.
 

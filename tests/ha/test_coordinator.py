@@ -269,3 +269,34 @@ async def test_co2_follows_the_intensity_during_a_charge(hass, setup, freezer, c
     assert record.grid_kwh == pytest.approx(3)
     # 1 x 1000 + 1 x 600 + 0.5 x 400 + 0.5 x 800
     assert record.co2_g == pytest.approx(2200)
+
+
+@pytest.mark.parametrize("restarted", [False, True])
+async def test_charging_after_a_delete_is_logged_and_asked(hass, setup, phones, restarted):
+    hass.states.async_set(CONNECTED, "on")
+    await hass.async_block_till_done()
+    store = setup.runtime_data.store
+    await setup.runtime_data.async_delete(store.records[0].id)
+    if restarted:
+        assert await hass.config_entries.async_reload(setup.entry_id)
+        await hass.async_block_till_done()
+        store = setup.runtime_data.store
+    assert store.records == []
+    asked = len(phones["mobile_app_one"])
+    set_number(hass, CAR, 4000)
+    await hass.async_block_till_done()
+    assert len(store.records) == 1
+    assert len(phones["mobile_app_one"]) > asked
+
+
+async def test_open_session_that_left_the_log_does_not_block_a_new_one(hass, setup):
+    hass.states.async_set(CONNECTED, "on")
+    await hass.async_block_till_done()
+    store = setup.runtime_data.store
+    # The tracker still holds the session, as after a delete in version 1.1.
+    await store.async_delete(store.records[0].id)
+    assert await hass.config_entries.async_reload(setup.entry_id)
+    await hass.async_block_till_done()
+    set_number(hass, CAR, 4000)
+    await hass.async_block_till_done()
+    assert len(setup.runtime_data.store.records) == 1

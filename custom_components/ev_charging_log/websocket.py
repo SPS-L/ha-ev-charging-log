@@ -19,7 +19,17 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_CAR_POWER, CONF_CONNECTED, DOMAIN, SIGNAL_CHANGED
+from .const import (
+    CONF_CAR_POWER,
+    CONF_CONNECTED,
+    CONF_GRID,
+    CONF_INTENSITY,
+    CONF_POLICY,
+    CONF_PV,
+    CONF_SOLAR_CO2,
+    DOMAIN,
+    SIGNAL_CHANGED,
+)
 from .coordinator import Coordinator
 from .core.health import health
 from .core.models import LOW_USAGE, MISSING_EXTERNAL, Price, Record
@@ -60,6 +70,13 @@ _PRICE = {
     probatio.Required("valid_from"): cv.date,
     probatio.Required("grid_eur"): _POSITIVE,
     probatio.Required("solar_eur"): _POSITIVE,
+}
+
+SUPPLY = {
+    "car": CONF_CAR_POWER,
+    "grid": CONF_GRID,
+    "solar": CONF_PV,
+    "co2": CONF_INTENSITY,
 }
 
 CSV_COLUMNS = (
@@ -162,6 +179,7 @@ def _record(r: Record, coordinator: Coordinator) -> dict[str, Any]:
     },
 )
 async def _overview(hass, connection, msg, coordinator) -> dict[str, Any]:
+    grid = await coordinator.async_grid_days()
     view = msg["view"]
     records = coordinator.store.records
     anchor = _period_start(view, msg.get("anchor") or dt_util.now().date())
@@ -177,6 +195,7 @@ async def _overview(hass, connection, msg, coordinator) -> dict[str, Any]:
     state = hass.states.get(coordinator.options[CONF_CONNECTED])
     current = coordinator.current
     charged = current and current.energy_kwh
+    battery = coordinator.battery
     return {
         "view": view,
         "anchor": anchor.isoformat(),
@@ -190,6 +209,21 @@ async def _overview(hass, connection, msg, coordinator) -> dict[str, Any]:
             "solar_share": current.solar_kwh / charged if charged else None,
             "power_entity": coordinator.options[CONF_CAR_POWER],
             "watts_per_unit": coordinator.scale(CONF_CAR_POWER),
+            "battery": asdict(battery) if battery else None,
+        },
+        # What the page needs to rate the electricity at any moment.
+        "supply": {
+            **{
+                name: {
+                    "entity": coordinator.options[field],
+                    "factor": coordinator.scale(field),
+                }
+                for name, field in SUPPLY.items()
+            },
+            "policy": coordinator.options[CONF_POLICY],
+            "solar_co2": coordinator.options[CONF_SOLAR_CO2],
+            "typical_w": coordinator.typical_w,
+            **asdict(grid),
         },
         "missing": [
             {"id": r.id, "start": r.start.isoformat(), "kind": r.kind, "fields": fields}

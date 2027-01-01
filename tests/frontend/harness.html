@@ -33,10 +33,15 @@
     if (name === "prices_get") return { prices: [{ valid_from: "2026-01-01", grid_eur: 0.3, solar_eur: 0 }] };
     return { problems: [], prices: [] };
   };
+  const power = query.get("log") === "kw" ? "3.9" : "3900";
+  // States of the sensors, with the given ones changed.
+  const states = (changes) => Object.fromEntries(
+    Object.entries({ "sensor.power": power, "sensor.grid": "4700", "sensor.solar": "0", "sensor.co2": "800", ...changes })
+      .map(([id, state]) => [id, { state: String(state), attributes: {} }]));
   const hass = {
     language: "en", locale: { language: "en" }, config: { time_zone: "Europe/Athens" },
     themes: { darkMode: dark },
-    states: { "sensor.power": { state: "3900", attributes: {} } },
+    states: states({}),
     callWS: async (msg) => { window.calls.push(msg); return structuredClone(answer(msg)); },
     connection: {
       subscribeMessage: async (callback, msg) => {
@@ -53,7 +58,8 @@
   const panel = document.createElement("ev-charging-panel");
   panel.narrow = innerWidth < 870;
   panel.hass = hass;
-  window.setPower = (w) => { panel.hass = { ...hass, states: { "sensor.power": { state: String(w) } } }; };
+  window.setStates = (changes) => { panel.hass = { ...hass, states: states(changes) }; };
+  window.setPower = (w) => window.setStates({ "sensor.power": w });
   document.body.append(panel);
 </script>
 </html>

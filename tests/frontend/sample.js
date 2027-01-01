@@ -53,22 +53,35 @@ const health = (full) => ({
   trip_capacities: full ? [["2027-01-07T18:00:00+00:00", 50.2]] : [],
 });
 
+// Lowest from 11:00 to 14:00.
+const hours = Array.from({ length: 24 }, (_, i) => 900 - Math.max(0, 480 - 60 * Math.abs(i - 12)));
+
 export function overview(msg, log) {
   const view = msg.view;
   const anchor = msg.anchor || "2027-01-01";
   const none = log === "empty";
+  const started = log === "charging";
+  const full = log === "full" || started;
+  const shown = started ? records.map((r) => (r.open ? { ...r, km: 45800, start_pct: 53 } : r)) : records;
   return {
     view, anchor,
     earlier: view === "lifetime" || none || anchor < "2027-01-01" ? null : view === "year" ? "2026-01-01" : "2026-12-01",
     later: view !== "lifetime" && anchor < "2027-01-01" ? "2027-01-01" : null,
     now: none
-      ? { connected: false, id: null, since: null, energy_kwh: null, solar_share: null, power_entity: "sensor.power", watts_per_unit: log === "kw" ? 1000 : 1 }
-      : { connected: true, id: "r4", since: records[4].start, energy_kwh: 4.6, solar_share: 0, power_entity: "sensor.power", watts_per_unit: log === "kw" ? 1000 : 1 },
-    missing: none ? [] : [{ id: "r4", start: records[4].start, kind: "home", fields: ["km", "start_pct"] }],
+      ? { connected: false, id: null, since: null, energy_kwh: null, solar_share: null, power_entity: "sensor.power", watts_per_unit: log === "kw" ? 1000 : 1, battery: null }
+      : { connected: true, id: "r4", since: records[4].start, energy_kwh: 4.6, solar_share: 0, power_entity: "sensor.power", watts_per_unit: log === "kw" ? 1000 : 1,
+          battery: { percent: log === "charging" ? 62.4 : null, added: 9.1, learned: false, typed: false } },
+    supply: {
+      car: { entity: "sensor.power", factor: log === "kw" ? 1000 : 1 }, grid: { entity: "sensor.grid", factor: 1 },
+      solar: { entity: "sensor.solar", factor: 1 }, co2: { entity: "sensor.co2", factor: 1 },
+      policy: log === "carfirst" ? "car_first" : "house_first", solar_co2: 0, typical_w: none ? null : 3900,
+      high: none ? null : log === "zero" ? 0 : 1000, hours: none ? null : hours,
+    },
+    missing: none || started ? [] : [{ id: "r4", start: records[4].start, kind: "home", fields: ["km", "start_pct"] }],
     period: none ? empty : figures(view),
     previous: none || view === "lifetime" || anchor < "2027-01-01" ? null : { ...figures(view), kwh_per_100km: 15.4, solar_share: 0.25, cost_per_100km: null },
     price_problem: log === "noprice" ? "the service could not be reached" : null,
-    health: none ? { ...health(false), qualifying: 0 } : health(log === "full"),
-    records: none ? [] : [...records].reverse(),
+    health: none ? { ...health(false), qualifying: 0 } : health(full),
+    records: none ? [] : [...shown].reverse(),
   };
 }

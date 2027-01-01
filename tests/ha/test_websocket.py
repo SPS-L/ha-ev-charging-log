@@ -1,14 +1,21 @@
 import csv
+from datetime import timedelta
 import io
 
 import pytest
 
 from custom_components.ev_charging_log.core.models import MISSING_EXTERNAL
 from custom_components.ev_charging_log.core.stats import period
+from homeassistant.components.recorder.models import StatisticMeanType
+from homeassistant.components.recorder.statistics import async_import_statistics
 from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.components.recorder.common import (
+    async_wait_recording_done,
+)
 
 from ..core.samples import PRICES, A, B, C, home
-from .conftest import CAR, CONNECTED
+from .conftest import CAR, CONNECTED, COUNTER, GRID, INTENSITY, PV
+from .helpers import set_number
 
 
 def fill(coordinator, *records):
@@ -84,7 +91,7 @@ async def test_overview_with_empty_log(call, view):
     assert result["now"] == {
         "connected": False, "id": None, "since": None, "energy_kwh": None,
         "solar_share": None, "power_entity": CAR,
-        "watts_per_unit": 1,
+        "watts_per_unit": 1, "battery": None,
     }
 
 
@@ -207,3 +214,54 @@ async def test_subscription_survives_reload(hass, call, setup):
     assert (await call.client.receive_json())["type"] == "event"
     await setup.runtime_data.async_edit("A", {"notes": "x"}, force=False)
     assert (await call.client.receive_json())["type"] == "event"
+
+
+async def test_overview_says_how_to_rate_the_electricity(hass, call, coordinator):
+    hass.states.async_set(GRID, "0.5", {"unit_of_measurement": "kW"})
+    supply = (await call("overview", view="month"))["result"]["supply"]
+    assert supply == {
+        "car": {"entity": CAR, "factor": 1},
+        "grid": {"entity": GRID, "factor": 1000},
+        "solar": {"entity": PV, "factor": 1},
+        "co2": {"entity": INTENSITY, "factor": 1},
+        "policy": "house_first",
+        "solar_co2": 0,
+        "typical_w": None,
+        "high": None,
+        "hours": None,
+    }
+    fill(coordinator, A)
+    supply = (await call("overview", view="month"))["result"]["supply"]
+    assert supply["typical_w"] == pytest.approx(6000)
+
+
+async def test_overview_estimates_the_battery_level(hass, call, coordinator):
+    fill(coordinator, A)
+    assert (await call("overview", view="month"))["result"]["now"]["battery"] is None
+    hass.states.async_set(CONNECTED, "on")
+    await hass.async_block_till_done()
+    await coordinator.async_edit(coordinator.current.id, {"start_pct": 30}, True)
+    set_number(hass, COUNTER, 5006)
+    await hass.async_block_till_done()
+    battery = (await call("overview", view="month"))["result"]["now"]["battery"]
+    assert battery == {"percent": pytest.approx(40), "added": pytest.approx(10), "learned": True, "typed": False}
+
+
+async def test_overview_has_the_grid_of_the_last_days(hass, call, coordinator):
+    first = dt_util.start_of_local_day(dt_util.now() - timedelta(days=4))
+    async_import_statistics(
+        hass,
+        {
+            "has_sum": False, "mean_type": StatisticMeanType.ARITHMETIC, "name": None,
+            "source": "recorder", "statistic_id": INTENSITY,
+            "unit_class": None, "unit_of_measurement": "gCO2eq/kWh",
+        },
+        [
+            {"start": first + timedelta(hours=h), "mean": 500.0 + h % 24, "min": 400.0, "max": 900.0 + h}
+            for h in range(96)
+        ],
+    )
+    await async_wait_recording_done(hass)
+    supply = (await call("overview", view="month"))["result"]["supply"]
+    assert supply["high"] == 995
+    assert supply["hours"] == [pytest.approx(500 + h) for h in range(24)]

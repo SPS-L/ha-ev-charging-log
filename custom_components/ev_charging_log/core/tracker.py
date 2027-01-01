@@ -14,7 +14,7 @@ from .models import (
     START_UNCERTAIN,
     Record,
 )
-from .split import SplitAccumulator
+from .split import CHARGING_THRESHOLD_W, SplitAccumulator
 
 # A session can be resumed, and still receives counter updates, for this long.
 REOPEN_WINDOW = timedelta(minutes=5)
@@ -69,6 +69,9 @@ class SessionTracker:
         # The last closed session may have received energy that the counter has
         # not reported yet, so it is not known whether it is worth keeping.
         self._undecided = False
+        # Set while the car stays connected after its session was deleted:
+        # "charging" until the charging stops, then "paused".
+        self._deleted: Literal["charging", "paused"] | None = None
         # Counter value seen while it is not known whether the car is connected.
         self._pending_counter: float | None = None
         self._observed = False
@@ -78,6 +81,7 @@ class SessionTracker:
                 self._counter = state["counter"]
                 self._counter_when = datetime.fromisoformat(state["counter_when"])
             self._undecided = state["undecided"]
+            self._deleted = state.get("deleted")
             if state["open"]:
                 self.open_record = Record.from_json(state["open"])
             if state["closed"]:
@@ -92,6 +96,7 @@ class SessionTracker:
             "counter": self._counter,
             "counter_when": self._counter_when.isoformat() if self._counter_when else None,
             "undecided": self._undecided,
+            "deleted": self._deleted,
             "open": self.open_record.to_json() if self.open_record else None,
             "closed": self.last_closed.to_json() if self.last_closed else None,
             "split": self._split.to_json() if self._split else None,
@@ -110,13 +115,29 @@ class SessionTracker:
         return events
 
     def forget(self, record_id: str) -> None:
-        """Make sure that a deleted session is not resumed."""
+        """Make sure that a deleted session is not resumed.
+
+        If it is the open one, the next charging after a pause starts a new
+        session, so that it is not lost while the car stays connected.
+        """
+        if self.open_record and self.open_record.id == record_id:
+            self.open_record = None
+            self._deleted = "charging"
+            self._follow_deleted(self._readings[0])
         if self.last_closed and self.last_closed.id == record_id:
             self.last_closed = None
             self._undecided = False
 
+    def _follow_deleted(self, car_w: float | None) -> bool:
+        """Tell if the car charges again after the session was deleted."""
+        if self._deleted is None or car_w is None:
+            return False
+        if car_w <= CHARGING_THRESHOLD_W:
+            self._deleted = "paused"
+        return self._deleted == "paused" and car_w > CHARGING_THRESHOLD_W
+
     def _plugged(self, when: datetime, observed: bool) -> list[TrackerEvent]:
-        if self.open_record:
+        if self.open_record or self._deleted:
             return []
         if self._recently_closed(when):
             self._undecided = False
@@ -124,6 +145,9 @@ class SessionTracker:
             self.open_record.end = None
             self._split.power(when, *self._readings)
             return [TrackerEvent("resumed", self.open_record)]
+        return self._open(when, observed)
+
+    def _open(self, when: datetime, observed: bool) -> list[TrackerEvent]:
         events = self._decide()
         self.last_closed = None
         # Energy that flowed before an unobserved start has no power readings.
@@ -137,6 +161,7 @@ class SessionTracker:
         return [*events, TrackerEvent("started", self.open_record)]
 
     def _unplugged(self, when: datetime, observed: bool) -> list[TrackerEvent]:
+        self._deleted = None
         record = self.open_record
         if not record:
             return []
@@ -217,12 +242,16 @@ class SessionTracker:
         intensity: float | None,
         grid_price: float | None = None,
         solar_price: float | None = None,
-    ) -> None:
+    ) -> list[TrackerEvent]:
         """Take the latest power, CO2 and price readings."""
         self._readings = (car_w, grid_w, pv_w, intensity, grid_price, solar_price)
+        if self._follow_deleted(car_w):
+            self._deleted = None
+            return self._open(when, observed=True)
         if self.open_record:
             self._split.power(when, *self._readings)
             self._sync(self.open_record)
+        return []
 
     def _sync(self, record: Record) -> None:
         """Copy the accumulated figures to the record."""

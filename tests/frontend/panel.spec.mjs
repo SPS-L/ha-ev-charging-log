@@ -272,6 +272,90 @@ page("km with decimals is refused", "", async (tab) => {
   assert.equal((await calls(tab, "update")).length, 0);
 });
 
+const states = (tab, changes) => tab.evaluate((c) => window.setStates(c), changes);
+const car = (tab) => tab.locator(".now .car");
+const color = (tab) => car(tab).evaluate((e) => e.style.getPropertyValue("--car"));
+const rating = (tab) => tab.locator(".rating").innerText();
+
+page("the car takes the colour of its electricity", "", async (tab) => {
+  assert.match(await rating(tab), /Electricity of the car now\s*800 g CO2\/kWh\s*Dirty/);
+  const dirty = await color(tab);
+  // 1,300 of 3,900 W from the grid.
+  await states(tab, { "sensor.grid": 1300 });
+  assert.match(await rating(tab), /267 g CO2\/kWh\s*Clean/);
+  assert.match(await car(tab).getAttribute("aria-label"), /267 g CO2\/kWh, clean/);
+  const mixed = await color(tab);
+  await states(tab, { "sensor.grid": -500 });
+  assert.match(await rating(tab), /\b0 g CO2\/kWh\s*Clean/);
+  assert.equal(new Set([dirty, mixed, await color(tab)]).size, 3);
+});
+
+page("a car that is not charging shows what starting now would give", "", async (tab) => {
+  // Export of 1,200 W leaves 2,700 of the usual 3,900 W to the grid.
+  await states(tab, { "sensor.power": 0, "sensor.grid": -1200, "sensor.solar": 1800 });
+  assert.match(await rating(tab), /If you start charging now\s*554 g CO2\/kWh\s*Medium/);
+  assert.equal(await car(tab).evaluate((e) => e.classList.contains("charging")), false);
+});
+
+page("car first takes all the solar power", "?log=carfirst", async (tab) => {
+  await states(tab, { "sensor.power": 0, "sensor.grid": 200, "sensor.solar": 1950 });
+  assert.match(await rating(tab), /400 g CO2\/kWh/);
+});
+
+page("grey car without a CO2 reading", "", async (tab) => {
+  await states(tab, { "sensor.co2": "unavailable" });
+  assert.match(await rating(tab), /No CO2 reading/);
+  assert.match(await color(tab), /--ink-2/);
+  // Solar power alone needs no reading of the grid.
+  await states(tab, { "sensor.co2": "unavailable", "sensor.grid": -100 });
+  assert.match(await rating(tab), /\b0 g CO2\/kWh/);
+});
+
+page("a grid above the last 30 days stays on the scale", "", async (tab) => {
+  await states(tab, { "sensor.co2": 1200 });
+  assert.match(await rating(tab), /1,200 g CO2\/kWh\s*Dirty/);
+  assert.equal(await tab.locator(".scale i").evaluate((e) => e.style.left), "100%");
+});
+
+page("the car has two wheels and no stray text", "", async (tab) => {
+  assert.equal(await car(tab).locator(".tyre").count(), 2);
+  assert.equal(await car(tab).evaluate((e) => e.textContent), "");
+});
+
+page("a grid that was always at zero", "?log=zero", async (tab) => {
+  await states(tab, { "sensor.grid": -100 });
+  assert.match(await rating(tab), /\b0 g CO2\/kWh\s*Clean/);
+  assert.doesNotMatch(await color(tab), /NaN/);
+});
+
+page("battery level fills the car", "?log=charging", async (tab) => {
+  assert.match(await tab.locator(".now").innerText(), /Battery about 62%, estimated/);
+  const width = Number(await car(tab).locator("clipPath rect").getAttribute("width"));
+  assert.ok(Math.abs(width / 229 - 0.624) < 0.01);
+});
+
+page("without a start percentage only the added part is shown", "", async (tab) => {
+  assert.match(await tab.locator(".now").innerText(), /About 9 battery points added, estimated\. Enter the start % to see the level\./);
+});
+
+page("usual CO2 by hour", "", async (tab) => {
+  assert.match(await tab.locator(".hours").innerText(), /Usually lowest from 11:00 to 14:00/);
+  assert.match(await tab.locator(".hours").innerText(), /not a forecast/);
+  await tab.locator('.hours [data-hit]').nth(12).hover();
+  assert.match(await tab.locator(".hours .tooltip").innerText(), /12:00[^]*420 g CO2\/kWh/);
+});
+
+page("small cars in the log", "", async (tab) => {
+  const colors = await Promise.all(["r0", "r1"].map((id) =>
+    row(tab, id).locator(".car").evaluate((e) => e.style.getPropertyValue("--car"))));
+  assert.notEqual(colors[0], colors[1]);
+});
+
+page("no history yet", "?log=empty", async (tab) => {
+  assert.equal(await tab.locator(".hours").count(), 0);
+  assert.match(await rating(tab), /If you plug in now\s*800 g CO2\/kWh/);
+});
+
 for (const query of ["", "?log=empty"]) {
   page(`phone width ${query}`, query, async (tab) => {
     const [content, width] = await tab.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);

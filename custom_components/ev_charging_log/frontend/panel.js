@@ -12,6 +12,20 @@ const FLAGS = {
   large_gap: "Solar split partly guessed",
   counter_reset: "Energy counter was reset",
 };
+// Same value as CHARGING_THRESHOLD_W in core/split.py.
+const CHARGING_W = 100;
+// Used until the log has a charge to tell the usual power.
+const ASSUMED_W = 3700;
+// Top of the CO2 scale in g/kWh until the grid has a history.
+const ASSUMED_HIGH = 1000;
+// Colours of the CO2 scale, from 0 to its top.
+const SCALE = [[46, 158, 79], [224, 161, 0], [204, 65, 42]];
+const WORDS = ["Clean", "Medium", "Dirty"];
+// Length of the stretch named as the usual lowest hours.
+const BEST_HOURS = 3;
+const BODY = "M22 126 L20 98 Q21 87 36 84 L74 78 L101 47 Q106 41 116 41 L200 41 Q211 41 217 49 L235 77 Q248 81 249 94 L249 126 Z";
+const BODY_LEFT = 20;
+const BODY_WIDTH = 229;
 const DISMISSIBLE = ["missing_external", "low_usage"];
 const FIELD_NAMES = { km: "km", start_pct: "start %", end_pct: "end %" };
 
@@ -70,6 +84,35 @@ main > *, .charts > * { min-width: 0; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .now strong { font-size: 18px; font-weight: 500; }
+.present { display: grid; grid-template-columns: minmax(200px, 300px) 1fr; gap: 8px 32px; align-items: center; margin: 8px 0 16px; }
+.rating .value { font-size: 24px; font-weight: 600; }
+.rating .unit { font-size: 14px; font-weight: 400; color: var(--ink-2); }
+.scale { position: relative; height: 10px; margin: 8px 0 4px; border-radius: 5px; }
+.scale i {
+  position: absolute; top: -4px; width: 6px; height: 18px; margin-left: -3px; border-radius: 3px;
+  background: var(--ink); border: 1px solid var(--surface);
+}
+.ends { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
+.battery { margin: 12px 0 0; }
+.hours h3 { font-size: 14px; font-weight: 500; margin: 0 0 4px; }
+.hours p { margin: 4px 0 0; }
+.car path, .car rect, .car circle { transition: fill .6s, opacity .6s; }
+.car .body { fill: var(--car); }
+.car .empty { opacity: .28; }
+.car .glass { fill: var(--surface); opacity: .85; }
+.car .gap { fill: var(--surface); }
+.car .seam { fill: none; stroke: var(--surface); stroke-width: 2; opacity: .6; }
+.car .tyre { fill: #444; }
+.car .hub { fill: #b3b3b3; }
+.car .post { fill: var(--ink-2); opacity: .35; }
+.car .cable { fill: none; stroke: var(--ink-2); stroke-width: 3; stroke-linecap: round; visibility: hidden; }
+.car .flow { stroke: var(--car); stroke-dasharray: 5 9; }
+.car.connected .post { opacity: 1; }
+.car.connected .cable:not(.flow), .car.charging .flow { visibility: visible; }
+.car.charging .flow { animation: flow 1s linear infinite; }
+@keyframes flow { to { stroke-dashoffset: -14; } }
+@media (prefers-reduced-motion: reduce) { .car * { animation: none !important; transition: none !important; } }
+.log .car { display: inline-block; width: 30px; margin-right: 6px; vertical-align: -2px; }
 .missing { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .muted { color: var(--ink-2); }
 .views { display: flex; gap: 8px; }
@@ -130,6 +173,7 @@ input, textarea {
 @container (max-width: 760px) {
   header { flex-wrap: wrap; padding: 8px 12px; }
   main { padding: 12px; gap: 12px; }
+  .present { grid-template-columns: minmax(0, 300px); }
   .period { margin-left: 0; width: 100%; justify-content: space-between; }
   .tiles { grid-template-columns: 1fr 1fr; gap: 12px; }
   .tile { padding: 12px; }
@@ -147,7 +191,7 @@ input, textarea {
 
 /** Build an element. Strings become text nodes, never markup. */
 function h(tag, attributes = {}, ...children) {
-  const svg = ["svg", "rect", "line", "path", "circle", "g", "text"].includes(tag);
+  const svg = ["svg", "rect", "line", "path", "circle", "g", "text", "clipPath"].includes(tag);
   const element = svg
     ? document.createElementNS("http://www.w3.org/2000/svg", tag)
     : document.createElement(tag);
@@ -180,6 +224,29 @@ function ticks(low, high) {
   const result = [];
   for (let v = Math.floor(low / step) * step; v < high + step * 0.999; v += step) result.push(v);
   return result;
+}
+
+/** Return the power taken from the grid. Must match grid_power() in core/split.py. */
+function gridPower(policy, car, grid, solar) {
+  const imported = Math.max(0, grid);
+  const sun = Math.max(0, solar);
+  if (policy === "car_first") return car - Math.min(car, sun);
+  if (policy === "proportional") return imported + sun ? (car * imported) / (imported + sun) : car;
+  return Math.min(car, imported);
+}
+
+/** Return the colour of a CO2 intensity on the scale from 0 to high. */
+function scaleColor(value, high) {
+  const at = Math.max(0, Math.min(1, value / high)) * (SCALE.length - 1);
+  const low = Math.min(Math.floor(at), SCALE.length - 2);
+  const mix = SCALE[low].map((c, i) => Math.round(c + (SCALE[low + 1][i] - c) * (at - low)));
+  return `rgb(${mix.join(", ")})`;
+}
+
+/** Return the first hour of the lowest stretch of the day. */
+function lowestStretch(hours) {
+  const sum = (from) => Array.from({ length: BEST_HOURS }, (_, i) => hours[(from + i) % 24]).reduce((a, b) => a + b);
+  return hours.reduce((best, _, i) => (sum(i) < sum(best) ? i : best), 0);
 }
 
 class EvChargingPanel extends HTMLElement {
@@ -389,7 +456,8 @@ class EvChargingPanel extends HTMLElement {
     );
   }
 
-  _nowCard({ now, missing }) {
+  _nowCard(data) {
+    const { now, missing } = data;
     this._nowText = h("strong");
     const details = [];
     if (now.id) {
@@ -399,6 +467,8 @@ class EvChargingPanel extends HTMLElement {
     }
     return h("section", { class: "card now", "aria-label": "Now" },
       h("div", { class: "row" }, this._nowText, details.map((d) => h("span", {}, d))),
+      this._present(data),
+      this._hours(data.supply),
       missing.slice(0, 5).map((m) =>
         h("div", { class: "row missing" },
           h("span", {}, `Missing for ${this._dateTime(m.start)}: ${m.fields.map((f) => FIELD_NAMES[f]).join(", ")}`),
@@ -407,14 +477,115 @@ class EvChargingPanel extends HTMLElement {
     );
   }
 
+  /** The car with the CO2 of its electricity. _updateNow fills in the values. */
+  _present({ now, supply }) {
+    const fill = h("rect", { x: BODY_LEFT, y: 0, height: 170 });
+    const level = now.battery?.percent ?? 100;
+    fill.setAttribute("width", (BODY_WIDTH * level) / 100);
+    this._car = h("svg", { class: "car", viewBox: "0 36 320 114", role: "img" },
+      h("clipPath", { id: "level" }, fill),
+      h("line", { class: "rule", x1: 8, y1: 146, x2: 312, y2: 146 }),
+      h("rect", { class: "post", x: 282, y: 66, width: 22, height: 80, rx: 4 }),
+      ["cable", "cable flow"].map((name) =>
+        h("path", { class: name, d: "M282 100 C262 138 262 84 245 84" })),
+      h("path", { class: "body empty", d: BODY }),
+      h("path", { class: "body", d: BODY, "clip-path": "url(#level)" }),
+      h("path", { class: "glass", d: "M88 77 L109 52 Q111 50 115 50 L145 50 L145 77 Z M153 77 L153 50 L196 50 Q203 50 207 56 L219 77 Z" }),
+      h("path", { class: "seam", d: "M149 80 L149 124 M158 88 L170 88" }),
+      h("path", { class: "gap", d: "M36 128 a26 26 0 0 1 52 0 Z M182 128 a26 26 0 0 1 52 0 Z" }),
+      [62, 208].flatMap((cx) => [
+        h("circle", { class: "tyre", cx, cy: 126, r: 20 }), h("circle", { class: "hub", cx, cy: 126, r: 9 })]));
+    this._ratingTitle = h("div", { class: "muted" });
+    this._ratingValue = h("span", { class: "value" });
+    this._ratingUnit = h("span", { class: "unit" }, " g CO2/kWh ");
+    this._ratingWord = h("span", { class: "chip" });
+    this._marker = h("i");
+    const colors = SCALE.map((c) => `rgb(${c.join(", ")})`).join(", ");
+    const top = !supply.high
+      ? `${this._number(ASSUMED_HIGH)}`
+      : `${this._number(supply.high)}, highest of the grid in the last 30 days`;
+    return h("div", { class: "present" }, this._car,
+      h("div", { class: "rating" }, this._ratingTitle,
+        h("div", {}, this._ratingValue, this._ratingUnit, this._ratingWord),
+        h("div", { class: "scale", "aria-hidden": "true", style: `background: linear-gradient(to right, ${colors})` }, this._marker),
+        h("div", { class: "ends muted" }, h("span", {}, "0"), h("span", {}, top)),
+        this._batteryLine(now.battery)));
+  }
+
+  _batteryLine(battery) {
+    if (!battery) return null;
+    let text = `About ${this._number(battery.added)} battery points added, estimated. Enter the start % to see the level.`;
+    if (battery.typed) text = `Battery ${this._number(battery.percent)}%`;
+    else if (battery.percent !== null) {
+      const basis = battery.learned ? "your earlier charges" : "the battery capacity and 10% losses";
+      text = `Battery about ${this._number(battery.percent)}%, estimated from ${basis}`;
+    }
+    return h("p", { class: "battery" }, text);
+  }
+
+  /** Usual CO2 intensity of the grid by hour of the day. */
+  _hours({ hours, high }) {
+    if (!hours) return null;
+    const clock = (hour) => `${String(hour % 24).padStart(2, "0")}:00`;
+    const best = lowestStretch(hours);
+    const box = h("div", { class: "chart", "data-chart": "hours" });
+    const bars = hours.map((value, hour) => ({ value, hour }));
+    this._charts.push(() => this._barChart(box, {
+      bars, digits: 0, height: 120, label: (b) => clock(b.hour),
+      series: [["value", (b) => scaleColor(b.value, high || ASSUMED_HIGH)]],
+      tooltip: (b) => [[`${this._number(b.value)} g CO2/kWh`, ""]],
+    }));
+    return h("div", { class: "hours" },
+      h("h3", {}, "Usual CO2 of the grid by hour (g/kWh)"), box,
+      h("p", { class: "muted" }, `Usually lowest from ${clock(best)} to ${clock(best + BEST_HOURS)}. Average of the last 30 days, not a forecast.`));
+  }
+
+  /** CO2 of the car's electricity in g/kWh, now or if it started charging. */
+  _intensity(charging) {
+    const { supply } = this._data;
+    const read = ({ entity, factor }) => {
+      const state = this._hass.states[entity]?.state;
+      return state === undefined || state === "" || factor === null ? NaN : Number(state) * factor;
+    };
+    const drawn = read(supply.car) || 0;
+    const car = charging ? drawn : supply.typical_w || ASSUMED_W;
+    const grid = gridPower(supply.policy, car, read(supply.grid) + car - drawn, read(supply.solar) || 0);
+    const fromGrid = grid === 0 ? 0 : grid * read(supply.co2);
+    const value = (fromGrid + (car - grid) * supply.solar_co2) / car;
+    return Number.isFinite(value) ? value : null;
+  }
+
+  _updateCar(connected, charging) {
+    const high = this._data.supply.high || ASSUMED_HIGH;
+    const value = this._intensity(charging);
+    const known = value !== null;
+    const share = known ? Math.max(0, Math.min(1, value / high)) : 0;
+    const word = WORDS[Math.min(WORDS.length - 1, Math.floor(share * WORDS.length))];
+    let title = "If you plug in now";
+    if (charging) title = "Electricity of the car now";
+    else if (connected) title = "If you start charging now";
+    this._ratingTitle.textContent = title;
+    this._ratingValue.textContent = known ? this._number(value) : "No CO2 reading";
+    this._ratingUnit.hidden = this._ratingWord.hidden = this._marker.hidden = !known;
+    this._ratingWord.textContent = word;
+    this._marker.style.left = `${share * 100}%`;
+    this._car.style.setProperty("--car", known ? scaleColor(value, high) : "var(--ink-2)");
+    this._car.classList.toggle("connected", Boolean(connected));
+    this._car.classList.toggle("charging", charging);
+    this._car.setAttribute("aria-label",
+      `Car. ${title}: ${known ? `${this._number(value)} g CO2/kWh, ${word.toLowerCase()}` : "no CO2 reading"}`);
+  }
+
   /** Show the live state, which changes far more often than the log. */
   _updateNow() {
     if (!this._nowText || !this._data) return;
     const { connected, power_entity, watts_per_unit } = this._data.now;
     const power = Number(this._hass.states[power_entity]?.state) * watts_per_unit;
+    const charging = Boolean(connected) && power > CHARGING_W;
+    this._updateCar(connected, charging);
     let text = "Car not plugged in";
     if (connected === null) text = "Charger not available";
-    else if (connected && power > 100) text = `Charging ${this._number(power / 1000, 1)} kW`;
+    else if (charging) text = `Charging ${this._number(power / 1000, 1)} kW`;
     else if (connected) text = "Plugged in, not charging";
     if (this._nowText.textContent !== text) this._nowText.textContent = text;
   }
@@ -599,9 +770,10 @@ class EvChargingPanel extends HTMLElement {
     return { svg, area, y, show, hide };
   }
 
-  _barChart(box, { bars, series, label, tooltip, digits }) {
+  /** Stacked bars. A colour is a CSS variable or a function of the bar. */
+  _barChart(box, { bars, series, label, tooltip, digits, height = 180 }) {
     const totals = bars.map((b) => series.reduce((sum, [name]) => sum + (b[name] || 0), 0));
-    const frame = this._frame(box, 0, Math.max(...totals, 1), 180, digits);
+    const frame = this._frame(box, 0, Math.max(...totals, 1), height, digits);
     if (!frame) return;
     const { svg, area, y, show, hide } = frame;
     const slot = (area.right - area.left) / bars.length;
@@ -619,7 +791,7 @@ class EvChargingPanel extends HTMLElement {
           const r = n === drawn.length - 1 ? Math.min(4, size, width / 2) : 0;
           const x = center - width / 2;
           svg.append(h("path", {
-            style: `fill: var(${color})`,
+            style: `fill: ${typeof color === "function" ? color(b) : `var(${color})`}`,
             d: `M${x},${top + size}V${top + r}q0,${-r} ${r},${-r}h${width - 2 * r}q${r},0 ${r},${r}V${top + size}z`,
           }));
         }
@@ -718,7 +890,7 @@ class EvChargingPanel extends HTMLElement {
 
   _logRow(r) {
     const about = (field, text) => (r.estimated.includes(field) && text !== NO_DATA ? `≈ ${text}` : text);
-    const cell = (label, text) => h("td", { class: "num", "data-label": label }, text);
+    const cell = (label, text) => h("td", { class: "num", "data-label": label }, h("span", {}, text));
     const percent = (v) => (v === null ? "?" : `${this._number(v)}%`);
     const flagged = r.flags.find((f) => DISMISSIBLE.includes(f));
     const chips = [
@@ -734,7 +906,7 @@ class EvChargingPanel extends HTMLElement {
       cell("Battery", `${percent(r.start_pct)} → ${percent(r.end_pct)}`),
       cell("kWh", about("energy_kwh", this._number(r.energy_kwh, 1))),
       cell("Solar", r.energy_kwh && r.solar_kwh !== null ? this._percent(r.solar_kwh / r.energy_kwh) : NO_DATA),
-      cell("g CO2/kWh", about("co2_g", this._number(r.co2_per_kwh))),
+      cell("g CO2/kWh", [this._smallCar(r.co2_per_kwh), about("co2_g", this._number(r.co2_per_kwh))]),
       cell("Cost", r.cost === null ? NO_DATA : `${this._number(r.cost, 2)} €`),
       cell("kWh/100 km", this._number(r.kwh_per_100km, 1)),
       h("td", { class: "full" }, chips, r.notes && h("div", { class: "notes" }, r.notes)),
@@ -743,6 +915,15 @@ class EvChargingPanel extends HTMLElement {
         flagged && h("button", { onclick: () => this._recordDialog(null, this._hourBefore(r)) }, "Add external charge"),
         flagged && h("button", { onclick: () => this._run(() => this._call("dismiss", { record_id: r.id, flag: flagged })) }, "Dismiss"))),
     );
+  }
+
+  /** A car in the colour of a charge, next to its CO2 value. */
+  _smallCar(value) {
+    if (value === null) return null;
+    const color = scaleColor(value, this._data.supply.high || ASSUMED_HIGH);
+    return h("svg", { class: "car", viewBox: "16 38 238 112", "aria-hidden": "true", style: `--car: ${color}` },
+      h("path", { class: "body", d: BODY }),
+      [62, 208].map((cx) => h("circle", { class: "tyre", cx, cy: 126, r: 22 })));
   }
 
   _hourBefore(r) {

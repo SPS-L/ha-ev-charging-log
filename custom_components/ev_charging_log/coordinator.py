@@ -37,6 +37,7 @@ from .const import (
     unit_key,
 )
 from .core.models import Record
+from .core.outlook import BatteryLevel, GridDays, battery_level, grid_days, typical_power
 from .core.stats import Analysis, Period, analyse, estimate_external_kwh, period
 from .core.tracker import SessionTracker, TrackerEvent
 from .core.validation import Problem
@@ -58,6 +59,7 @@ POWER_INPUTS = (
     CONF_GRID_PRICE_SENSOR,
     CONF_SOLAR_PRICE_SENSOR,
 )
+GRID_HISTORY = timedelta(days=30)
 # Fields the tracker owns. Everything else in a record is typed by the owner.
 MEASURED = (
     "end",
@@ -89,6 +91,8 @@ class Coordinator:
         self._analysis: Analysis | None = None
         self._periods: dict[tuple[str, date], Period] = {}
         self._without_unit: set[str] = set()
+        # Hour in which the history of the grid was read, and the result.
+        self._grid_days: tuple[datetime, GridDays] | None = None
 
     async def async_start(self) -> None:
         """Load the log and follow the sensors."""
@@ -105,6 +109,9 @@ class Coordinator:
                 )
             ),
         )
+        opened = self.tracker.open_record
+        if opened and not self.store.find(opened.id):
+            self.tracker.forget(opened.id)
         self.store.tracker_source = self.tracker.to_json
         entities = {self.options[CONF_CONNECTED], self.options[CONF_COUNTER]}
         entities.update(e for name in POWER_INPUTS if (e := self.options.get(name)))
@@ -171,6 +178,42 @@ class Coordinator:
         """The session in progress."""
         record = self.tracker.open_record
         return self.store.find(record.id) if record else None
+
+    @property
+    def battery(self) -> BatteryLevel | None:
+        """Estimated battery level of the session in progress."""
+        if not (current := self.current):
+            return None
+        capacity = self.options.get(CONF_CAPACITY)
+        per_pct = self.analysis.kwh_per_pct
+        if capacity and self.analysis.provisional:
+            per_pct = None
+        return battery_level(current, per_pct, capacity)
+
+    @property
+    def typical_w(self) -> float | None:
+        """Usual charging power."""
+        power = typical_power(self.store.records)
+        return None if power is None else power * 1000
+
+    async def async_grid_days(self) -> GridDays:
+        """Return the CO2 intensity of the grid over the last days."""
+        hour = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
+        if self._grid_days is None or self._grid_days[0] != hour:
+            rows = await self._async_intensities(hour - GRID_HISTORY, None, {"mean", "max"})
+            scale = self.scale(CONF_INTENSITY)
+            if scale is None:
+                return GridDays()
+            self._grid_days = hour, grid_days(
+                (
+                    dt_util.as_local(dt_util.utc_from_timestamp(r["start"])).hour,
+                    r["mean"] * scale,
+                    r["max"] * scale,
+                )
+                for r in rows
+                if r["mean"] is not None and r["max"] is not None
+            )
+        return self._grid_days[1]
 
     @property
     def missing(self) -> list[tuple[Record, list[str]]]:
@@ -256,7 +299,8 @@ class Coordinator:
             self.changed()
 
     def _read_power(self, when: datetime) -> None:
-        self.tracker.power(when, *map(self._read, POWER_INPUTS))
+        for event in self.tracker.power(when, *map(self._read, POWER_INPUTS)):
+            self._handle(event)
 
     def _merge(self, measured: Record) -> bool:
         """Copy measured values to the log. Return whether anything changed."""
@@ -379,23 +423,24 @@ class Coordinator:
 
     async def _async_intensity(self, when: datetime) -> float | None:
         """Return the grid's recorded average of a day, or its latest value."""
-        entity = self.options[CONF_INTENSITY]
         start = dt_util.start_of_local_day(dt_util.as_local(when))
-        rows = await get_instance(self.hass).async_add_executor_job(
-            statistics_during_period,
-            self.hass,
-            start,
-            dt_util.start_of_local_day(start + timedelta(days=1, hours=2)),
-            {entity},
-            "hour",
-            None,
-            {"mean"},
-        )
-        means = [r["mean"] for r in rows.get(entity, []) if r["mean"] is not None]
+        end = dt_util.start_of_local_day(start + timedelta(days=1, hours=2))
+        rows = await self._async_intensities(start, end, {"mean"})
+        means = [r["mean"] for r in rows if r["mean"] is not None]
         scale = self.scale(CONF_INTENSITY)
         if means and scale is not None:
             return sum(means) / len(means) * scale
         return self._read(CONF_INTENSITY)
+
+    async def _async_intensities(
+        self, start: datetime, end: datetime | None, types: set[str]
+    ) -> list[dict[str, Any]]:
+        """Return the recorded hourly CO2 intensities, in the sensor's unit."""
+        entity = self.options[CONF_INTENSITY]
+        rows = await get_instance(self.hass).async_add_executor_job(
+            statistics_during_period, self.hass, start, end, {entity}, "hour", None, types
+        )
+        return rows.get(entity, [])
 
     def _refresh_estimates(self) -> None:
         """Recalculate external charges from the home sessions before them."""
