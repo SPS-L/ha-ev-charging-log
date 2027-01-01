@@ -172,7 +172,9 @@ npx playwright install chromium
 npm test
 ```
 
-Report problems and ideas in the [issues](https://github.com/SPS-L/ha-ev-charging-log/issues).
+## Contact
+
+Report problems and ideas in the [issues](https://github.com/SPS-L/ha-ev-charging-log/issues). For anything else, write to [info@sps-lab.org](mailto:info@sps-lab.org).
 
 ## Acknowledgements
 
