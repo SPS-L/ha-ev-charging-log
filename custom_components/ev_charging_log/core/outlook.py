@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, tzinfo
@@ -14,6 +15,8 @@ from .models import Record
 ASSUMED_EFFICIENCY = 0.9
 TYPICAL_SESSIONS = 5
 MIN_DAYS = 3
+# Long enough to even out a passing cloud.
+RECENT = timedelta(minutes=15)
 
 
 @dataclass
@@ -47,6 +50,39 @@ class ForecastHour:
     solar_w: float
     # Without the car.
     house_w: float
+
+
+class RecentPower:
+    """Average power of the panels and the house over the last minutes, in W."""
+
+    def __init__(self) -> None:
+        """Start without readings."""
+        # Time from which the values hold, and the solar and house power.
+        self._readings: deque[tuple[datetime, tuple[float, float] | None]] = deque()
+
+    def add(self, when: datetime, values: tuple[float, float] | None) -> None:
+        """Take the present solar and house power, or None if they are not known."""
+        self._readings.append((when, values))
+        self._forget(when)
+
+    def average(self, now: datetime) -> tuple[float, float] | None:
+        """Return the solar and house power over the time in which they were known."""
+        self._forget(now)
+        ends = [when for when, _ in self._readings][1:] + [now]
+        known = [
+            (values, max(0.0, (end - max(when, now - RECENT)).total_seconds()))
+            for (when, values), end in zip(self._readings, ends)
+            if values
+        ]
+        if not (total := sum(seconds for _, seconds in known)):
+            return known[-1][0] if known else None
+        solar, house = (sum(v[i] * s for v, s in known) / total for i in (0, 1))
+        return solar, house
+
+    def _forget(self, now: datetime) -> None:
+        # The first reading still holds at the start of the time averaged.
+        while len(self._readings) > 1 and self._readings[1][0] <= now - RECENT:
+            self._readings.popleft()
 
 
 def battery_level(

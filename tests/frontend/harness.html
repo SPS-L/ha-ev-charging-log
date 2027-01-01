@@ -29,9 +29,20 @@
     const name = msg.type.split("/")[1];
     const fixed = window.answers[name];
     if (fixed) return typeof fixed === "function" ? fixed(msg) : fixed;
-    if (name === "overview") return overview(msg, query.get("log") || "full");
+    if (name === "overview") {
+      const data = overview(msg, query.get("log") || "full");
+      data.supply.recent = recent(data.supply);
+      return data;
+    }
+    if (name === "recent") return recent(overview({}, query.get("log") || "full").supply);
     if (name === "prices_get") return { prices: [{ valid_from: "2026-01-01", grid_eur: 0.3, solar_eur: 0 }] };
     return { problems: [], prices: [] };
+  };
+  // Average of the last 15 minutes, as if the sensors had not changed since.
+  const recent = ({ car, grid, solar }) => {
+    const read = ({ entity, factor }) => Number(panel.hass_.states[entity].state) * factor;
+    const house = read(grid) + (read(solar) || 0) - (read(car) || 0);
+    return Number.isFinite(house) ? { solar_w: read(solar) || 0, house_w: Math.max(0, house) } : null;
   };
   const power = query.get("log") === "kw" ? "3.9" : "3900";
   // States of the sensors, with the given ones changed.
@@ -57,8 +68,15 @@
   await import("../../custom_components/ev_charging_log/frontend/panel.js");
   const panel = document.createElement("ev-charging-panel");
   panel.narrow = innerWidth < 870;
-  panel.hass = hass;
-  window.setStates = (changes) => { panel.hass = { ...hass, states: states(changes) }; };
+  const show = (value) => { panel.hass_ = value; panel.hass = value; };
+  show(hass);
+  window.setStates = (changes) => show({ ...hass, states: states(changes) });
+  // The same, with averages that have caught up.
+  window.setSteady = async (changes) => {
+    window.setStates(changes);
+    window.notify({});
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  };
   window.setPower = (w) => window.setStates({ "sensor.power": w });
   document.body.append(panel);
 </script>

@@ -5,6 +5,7 @@ import pytest
 
 from custom_components.ev_charging_log.core.models import Record
 from custom_components.ev_charging_log.core.outlook import (
+    RecentPower,
     battery_level,
     forecast_hours,
     grid_days,
@@ -137,3 +138,41 @@ def test_forecast_when_the_clocks_change():
     zone = ZoneInfo("Europe/Athens")
     now = datetime(2027, 10, 31, 0, 10, tzinfo=zone)
     assert len(forecast({"2027-10-31T10:00:00+02:00": 5}, now=now)) == 25
+
+
+def minutes(n):
+    return T0 + timedelta(minutes=n)
+
+
+def test_recent_power_counts_each_value_for_as_long_as_it_lasted():
+    recent = RecentPower()
+    recent.add(minutes(0), (1000, 400))
+    recent.add(minutes(12), (4000, 700))
+    assert recent.average(minutes(15)) == (pytest.approx(1600), pytest.approx(460))
+
+
+def test_recent_power_forgets_what_is_older_than_15_minutes():
+    recent = RecentPower()
+    recent.add(minutes(0), (9000, 9000))
+    recent.add(minutes(10), (1000, 400))
+    recent.add(minutes(20), (2000, 400))
+    assert recent.average(minutes(30)) == (pytest.approx(5000 / 3), pytest.approx(400))
+    # A value stays valid until the sensor reports another one.
+    assert recent.average(minutes(90)) == (2000, 400)
+
+
+def test_recent_power_of_the_first_moment():
+    recent = RecentPower()
+    assert recent.average(minutes(0)) is None
+    recent.add(minutes(0), (1000, 400))
+    assert recent.average(minutes(0)) == (1000, 400)
+
+
+def test_recent_power_leaves_out_the_time_without_a_grid_reading():
+    recent = RecentPower()
+    recent.add(minutes(0), (1000, 400))
+    recent.add(minutes(5), None)
+    recent.add(minutes(10), (1000, 800))
+    assert recent.average(minutes(15)) == (1000, pytest.approx(600))
+    recent.add(minutes(15), None)
+    assert recent.average(minutes(40)) is None

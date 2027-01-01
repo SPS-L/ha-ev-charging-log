@@ -126,15 +126,16 @@ Battery health needs 10 qualifying charges before it shows anything, and a year 
 ## The car at the top of the page
 
 - **Colour:** the CO2 of each kWh that goes into the car. 0 is green, and the highest value of your grid in the last 30 days is red. The value and a word (Clean, Medium, Dirty) are always shown next to it. The car is grey when there is no reading. The small cars in the list of charges use the same colours.
-- **While the car is not charging:** the colour shows what starting now would give, with the average power of your last five home charges. Before the first one it uses the lowest charging power in the settings, or 3.7 kW. It uses your rule for who gets the solar power first.
+- **While the car is not charging:** the colour shows what starting now would give, from the average solar power and house use of the last 15 minutes, so that a short sunny break or a passing cloud does not decide it. It assumes the average power of your last five home charges. Before the first one it uses the lowest charging power in the settings, or 3.7 kW. It uses your rule for who gets the solar power first.
 - **Price now:** the value next to the CO2 is what each kWh into the car costs: the grid part at your grid price and the rest at your solar price.
-- **Slowest and fastest charging:** enter the lowest and highest charging power in the settings, and the page compares them when the car is not charging: how much would be solar, the CO2 and the price per kWh if it started now. These figures use the solar power of this moment, so they change with the clouds and with what the house uses.
+- **Slowest and fastest charging:** enter the lowest and highest charging power in the settings, and the page compares them when the car is not charging: how much would be solar, the CO2 and the price per kWh if it started now. These figures also use the average of the last 15 minutes. They say nothing about the hours after that: the forecast does.
 - **Battery level:** the coloured part of the car is the estimated level during a charge: start % + energy so far ÷ kWh per %. The kWh per % comes from your own charges once they add up to 40 battery points. Until then it comes from the battery capacity in the settings, assuming 10% losses. Without the start % only the added points are shown. An end % that you type replaces the estimate.
 - **Forecast:** the expected price or CO2 of charging for each hour until tomorrow night, and the best time to start. It appears when a solar forecast is chosen in the solar panel settings of the Energy dashboard, for example from Solcast, Forecast.Solar or Open-Meteo, and your Home Assistant has at least three days of history.
   - The solar share of an hour is the solar power expected in it, minus what the house usually uses at that hour, divided by the charging power. This is for the "house first" rule; the other rules are followed as well.
   - The use of the house is the average of the last 30 days. It cannot know what you will switch on today.
   - The length of the charge is the average energy of your last five home charges at their average power, up to 12 hours. Before the first charge it is 3 hours.
   - The CO2 of the grid is the usual value of the hour, and the price is the present one.
+  - The forecast is used as it is, without corrections. When your panels give much more or much less than it says for this hour (at least 1 kW and half as much again), the page points it out.
 - **Usual CO2 by hour:** shown when there is no solar forecast. It is the average of each hour of the day over the last 30 days of your Home Assistant history. It is not a forecast. It appears once there are at least three days of history.
 
 ## Sensors

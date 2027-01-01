@@ -43,6 +43,7 @@ from .core.outlook import (
     BatteryLevel,
     ForecastHour,
     GridDays,
+    RecentPower,
     battery_level,
     forecast_hours,
     grid_days,
@@ -111,6 +112,7 @@ class Coordinator:
         self._analysis: Analysis | None = None
         self._periods: dict[tuple[str, date], Period] = {}
         self._without_unit: set[str] = set()
+        self._recent = RecentPower()
         # Hour in which the history of the grid was read, and the result.
         self._grid_days: tuple[datetime, GridDays] | None = None
         # The same for the usual power of the house.
@@ -228,6 +230,14 @@ class Coordinator:
         """Lowest and highest power of the charger in W, as far as they are known."""
         limits = {self.options.get(name) for name in (CONF_MIN_POWER, CONF_MAX_POWER)}
         return [kw * 1000 for kw in sorted(filter(None, limits))]
+
+    @property
+    def recent(self) -> dict[str, float] | None:
+        """Average power of the panels and of the house without the car, in W."""
+        if (average := self._recent.average(dt_util.utcnow())) is None:
+            return None
+        solar, house = average
+        return {"solar_w": solar, "house_w": max(0.0, house)}
 
     @property
     def price_sources(self) -> dict[str, dict[str, Any]]:
@@ -392,7 +402,12 @@ class Coordinator:
             self.changed()
 
     def _read_power(self, when: datetime) -> None:
-        for event in self.tracker.power(when, *map(self._read, POWER_INPUTS)):
+        values = [self._read(name) for name in POWER_INPUTS]
+        car, grid, solar = (values[POWER_INPUTS.index(f)] for f in (CONF_CAR_POWER, CONF_GRID, CONF_PV))
+        # Panels and a charger that do not answer are taken as off.
+        solar = solar or 0
+        self._recent.add(when, None if grid is None else (solar, grid + solar - (car or 0)))
+        for event in self.tracker.power(when, *values):
             self._handle(event)
 
     def _merge(self, measured: Record) -> bool:

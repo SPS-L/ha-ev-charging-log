@@ -26,6 +26,10 @@ const BEST_HOURS = 3;
 // Longest charge that is planned with the solar forecast.
 const MAX_HOURS = 12;
 const HOUR_MS = 3600e3;
+const MINUTE_MS = 60e3;
+// Gap to the solar forecast that is worth a remark: in W, and as a ratio.
+const FAR_W = 1000;
+const FAR_RATIO = 1.5;
 const BODY = "M22 126 L20 98 Q21 87 36 84 L74 78 L101 47 Q106 41 116 41 L200 41 Q211 41 217 49 L235 77 Q248 81 249 94 L249 126 Z";
 const BODY_LEFT = 20;
 const BODY_WIDTH = 229;
@@ -99,13 +103,14 @@ main > *, .charts > * { min-width: 0; }
 .battery { margin: 12px 0 0; }
 .price-now { font-size: 18px; font-weight: 500; }
 .powers { margin-top: 8px; max-width: 480px; }
-.powers[hidden] { display: none; }
+.powers[hidden], .note[hidden] { display: none; }
 .powers th, .powers td { padding: 4px 8px 4px 0; }
 .hours h3 { font-size: 14px; font-weight: 500; margin: 0 0 4px; }
 .hours h3 { margin-right: auto; }
 .hours .row { margin-bottom: 4px; }
 .hours .powers { max-width: 640px; }
 .hours p { margin: 4px 0 0; }
+.hours .note { margin: 0 0 8px; padding-left: 8px; border-left: 3px solid var(--solar); }
 .car path, .car rect, .car circle { transition: fill .6s, opacity .6s; }
 .car .body { fill: var(--car); }
 .car .empty { opacity: .28; }
@@ -363,9 +368,23 @@ class EvChargingPanel extends HTMLElement {
     return this._hass.callWS({ type: `${DOMAIN}/${command}`, ...data });
   }
 
+  /** Read the averages of the last minutes again. */
+  async _loadRecent() {
+    this._minute = Math.floor(Date.now() / MINUTE_MS);
+    try {
+      const recent = await this._call("recent");
+      this._data.supply.recent = recent;
+    } catch {
+      // The next minute brings another try.
+      return;
+    }
+    this._updateNow();
+  }
+
   async _load() {
     const request = ++this._request;
     this._hour = Math.floor(Date.now() / HOUR_MS);
+    this._minute = Math.floor(Date.now() / MINUTE_MS);
     const query = { view: this._view };
     if (this._anchor) query.anchor = this._anchor;
     try {
@@ -477,6 +496,7 @@ class EvChargingPanel extends HTMLElement {
   _nowCard(data) {
     const { now, missing } = data;
     this._nowText = h("strong");
+    this._note = null;
     const details = [];
     if (now.id) {
       details.push(`${this._number(now.energy_kwh, 1)} kWh`);
@@ -608,12 +628,13 @@ class EvChargingPanel extends HTMLElement {
     const inputs = ["the solar forecast", "the usual use of the house"];
     if (kinds.includes("co2")) inputs.push("the usual CO2 of the grid");
     if (kinds.includes("price")) inputs.push("the present price");
+    this._note = h("p", { class: "note", hidden: true });
     return h("div", { class: "hours" },
       h("div", { class: "row" },
         h("h3", {}, kind === "price" ? "Expected price of charging by hour (€/kWh)" : "Expected CO2 of charging by hour (g/kWh)"),
         kinds.length > 1 && h("span", { class: "views" }, kinds.map(choose))),
-      box,
-      this._rateTable(`A charge of ${duration}`, best
+      this._note, box,
+      this._rateTable(`By the forecast, ${duration}`, best
         ? [row("Start now", starts[0]), row(`Best start: ${starts[best].day} ${starts[best].time}`, starts[best])]
         : [row("Start now, the best time", starts[0])]),
       h("p", { class: "muted" }, `The best hours are shaded. Estimate from ${inputs.slice(0, -1).join(", ")} and ${inputs.at(-1)}.`));
@@ -628,14 +649,16 @@ class EvChargingPanel extends HTMLElement {
 
   /**
    * What a kWh into the car is made of: solar share, CO2 in g and price in €,
-   * each null if not known. power is what the car would take, or null for what
-   * it takes now.
+   * each null if not known. power is what the car would take, with the average
+   * of the last minutes for the rest, or null for what it takes now.
    */
   _rate(power) {
     const { supply } = this._data;
-    const drawn = this._read(supply.car) || 0;
-    const car = power ?? drawn;
-    const grid = gridPower(supply.policy, car, this._read(supply.grid) + car - drawn, this._read(supply.solar) || 0);
+    const car = power ?? (this._read(supply.car) || 0);
+    const { solar_w, house_w } = supply.recent || { solar_w: NaN, house_w: NaN };
+    const grid = power === null
+      ? gridPower(supply.policy, car, this._read(supply.grid), this._read(supply.solar) || 0)
+      : gridPower(supply.policy, car, house_w + car - solar_w, solar_w);
     return this._mix(grid / car, this._read(supply.co2));
   }
 
@@ -688,6 +711,19 @@ class EvChargingPanel extends HTMLElement {
     }
   }
 
+  /** Say so when the panels give far more or less than the forecast of this hour. */
+  _updateNote() {
+    if (!this._note) return;
+    const { forecast, recent } = this._data.supply;
+    const expected = forecast[0].solar_w;
+    const actual = recent?.solar_w ?? expected;
+    const [low, high] = [Math.min(actual, expected), Math.max(actual, expected)];
+    this._note.hidden = high - low < FAR_W || high < FAR_RATIO * low;
+    const [amount, reason] = actual === high ? ["more", "short sunny break"] : ["less", "passing cloud"];
+    const kw = (w) => `${this._number(w / 1000, 1)} kW`;
+    this._note.textContent = `Your panels give much ${amount} than forecast right now: ${kw(actual)}, not ${kw(expected)}. This may be a ${reason}.`;
+  }
+
   _updateCar(connected, charging) {
     const high = this._data.supply.high || ASSUMED_HIGH;
     const { typical_w, powers } = this._data.supply;
@@ -695,15 +731,15 @@ class EvChargingPanel extends HTMLElement {
     const known = value !== null;
     const share = known ? Math.max(0, Math.min(1, value / high)) : 0;
     const word = WORDS[Math.min(WORDS.length - 1, Math.floor(share * WORDS.length))];
-    let title = "If you plug in now";
-    if (charging) title = "Electricity of the car now";
-    else if (connected) title = "If you start charging now";
+    let title = `If you ${connected ? "start charging" : "plug in"} now, by the last 15 minutes`;
+    if (charging) title = "Electricity of the car right now";
     this._ratingTitle.textContent = title;
     this._ratingValue.textContent = known ? this._number(value) : "No CO2 reading";
     this._ratingUnit.hidden = this._ratingWord.hidden = this._marker.hidden = !known;
     this._ratingWord.textContent = word;
     this._price.textContent = price === null ? "Price not known" : `${this._priceText(price)}/kWh`;
     this._updatePowers(charging);
+    this._updateNote();
     this._marker.style.left = `${share * 100}%`;
     this._car.style.setProperty("--car", known ? scaleColor(value, high) : "var(--ink-2)");
     this._car.classList.toggle("connected", Boolean(connected));
@@ -717,6 +753,7 @@ class EvChargingPanel extends HTMLElement {
     if (!this._nowText || !this._data) return;
     // The forecast and the averages move on with the hour.
     if (this._hour !== Math.floor(Date.now() / HOUR_MS)) this._load();
+    else if (this._minute !== Math.floor(Date.now() / MINUTE_MS)) this._loadRecent();
     const { connected, power_entity, watts_per_unit } = this._data.now;
     const power = Number(this._hass.states[power_entity]?.state) * watts_per_unit;
     const charging = Boolean(connected) && power > CHARGING_W;

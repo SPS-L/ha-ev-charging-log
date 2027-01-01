@@ -239,6 +239,7 @@ async def test_overview_says_how_to_rate_the_electricity(hass, call, coordinator
         "typical_kwh": None,
         "forecast": None,
         "powers": [],
+        "recent": {"solar_w": 0, "house_w": 500},
         "prices": {"grid": {"eur": 0.3}, "solar": {"eur": 0.0}},
         "high": None,
         "hours": None,
@@ -278,6 +279,10 @@ async def test_overview_has_the_grid_of_the_last_days(hass, call, coordinator):
     supply = (await call("overview", view="month"))["result"]["supply"]
     assert supply["high"] == 995
     assert supply["hours"] == [pytest.approx(500 + h) for h in range(24)]
+
+
+async def test_recent_power(hass, call):
+    assert (await call("recent"))["result"] == {"solar_w": 0, "house_w": 500}
 
 
 async def test_overview_without_a_price(call):

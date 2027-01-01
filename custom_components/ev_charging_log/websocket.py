@@ -171,6 +171,11 @@ def _record(r: Record, coordinator: Coordinator) -> dict[str, Any]:
     }
 
 
+@_command("recent")
+async def _recent(hass, connection, msg, coordinator) -> dict[str, Any] | None:
+    return coordinator.recent
+
+
 @_command(
     "overview",
     {
@@ -226,6 +231,7 @@ async def _overview(hass, connection, msg, coordinator) -> dict[str, Any]:
             "typical_w": coordinator.typical_w,
             "typical_kwh": coordinator.typical_kwh,
             "powers": coordinator.powers,
+            "recent": coordinator.recent,
             "forecast": forecast
             and [{**asdict(f), "start": f.start.isoformat()} for f in forecast],
             "prices": coordinator.price_sources,
@@ -349,7 +355,7 @@ async def _subscribe(hass, connection, msg, coordinator) -> None:
 def async_register(hass: HomeAssistant) -> None:
     """Register all commands."""
     for command in (
-        _overview, _update, _undo, _delete, _dismiss, _add_external,
+        _overview, _recent, _update, _undo, _delete, _dismiss, _add_external,
         _prices_get, _prices_set, _export_csv, _subscribe,
     ):  # fmt: skip
         websocket_api.async_register_command(hass, command)

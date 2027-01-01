@@ -300,3 +300,23 @@ async def test_open_session_that_left_the_log_does_not_block_a_new_one(hass, set
     set_number(hass, CAR, 4000)
     await hass.async_block_till_done()
     assert len(setup.runtime_data.store.records) == 1
+
+
+async def test_recent_power_is_an_average(hass, setup, freezer):
+    async def put(solar, grid, car):
+        for entity, value in ((PV, solar), (GRID, grid), (CAR, car)):
+            hass.states.async_set(entity, str(value), {"unit_of_measurement": "W"})
+        await hass.async_block_till_done()
+
+    await put(1000, -400, 0)
+    freezer.tick(1200)
+    await put(4000, 1000, 4000)
+    freezer.tick(180)
+    assert setup.runtime_data.recent == {"solar_w": pytest.approx(1600), "house_w": pytest.approx(680)}
+
+
+async def test_recent_power_without_a_grid_reading(hass, setup, freezer):
+    hass.states.async_set(GRID, "unavailable")
+    await hass.async_block_till_done()
+    freezer.tick(1200)
+    assert setup.runtime_data.recent is None

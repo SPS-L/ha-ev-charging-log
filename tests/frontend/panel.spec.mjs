@@ -273,12 +273,13 @@ page("km with decimals is refused", "", async (tab) => {
 });
 
 const states = (tab, changes) => tab.evaluate((c) => window.setStates(c), changes);
+const steady = (tab, changes) => tab.evaluate((c) => window.setSteady(c), changes);
 const car = (tab) => tab.locator(".now .car");
 const color = (tab) => car(tab).evaluate((e) => e.style.getPropertyValue("--car"));
 const rating = (tab) => tab.locator(".rating").innerText();
 
 page("the car takes the colour of its electricity", "", async (tab) => {
-  assert.match(await rating(tab), /Electricity of the car now\s*800 g CO2\/kWh\s*Dirty/);
+  assert.match(await rating(tab), /Electricity of the car right now\s*800 g CO2\/kWh\s*Dirty/);
   const dirty = await color(tab);
   // 1,300 of 3,900 W from the grid.
   await states(tab, { "sensor.grid": 1300 });
@@ -292,9 +293,23 @@ page("the car takes the colour of its electricity", "", async (tab) => {
 
 page("a car that is not charging shows what starting now would give", "", async (tab) => {
   // Export of 1,200 W leaves 2,700 of the usual 3,900 W to the grid.
-  await states(tab, { "sensor.power": 0, "sensor.grid": -1200, "sensor.solar": 1800 });
-  assert.match(await rating(tab), /If you start charging now\s*554 g CO2\/kWh\s*Medium/);
+  await steady(tab, { "sensor.power": 0, "sensor.grid": -1200, "sensor.solar": 1800 });
+  assert.match(await rating(tab), /If you start charging now, by the last 15 minutes\s*554 g CO2\/kWh\s*Medium/);
   assert.equal(await car(tab).evaluate((e) => e.classList.contains("charging")), false);
+});
+
+page("a short sunny break does not change what starting now would give", "", async (tab) => {
+  await steady(tab, { "sensor.power": 0, "sensor.grid": 500 });
+  assert.match(await rating(tab), /\b800 g CO2\/kWh/);
+  await states(tab, { "sensor.power": 0, "sensor.grid": -4000, "sensor.solar": 4500 });
+  assert.match(await rating(tab), /\b800 g CO2\/kWh/);
+  // The averages are read again every minute, and follow.
+  await tab.evaluate(() => { const real = Date.now; Date.now = () => real() + 60e3; });
+  await states(tab, { "sensor.power": 0, "sensor.grid": -4000, "sensor.solar": 4500 });
+  await tab.getByText("0 g", { exact: true }).first().waitFor();
+  assert.match(await rating(tab), /\b0 g CO2\/kWh/);
+  await states(tab, { "sensor.power": 0 });
+  assert.equal((await calls(tab, "recent")).length, 1);
 });
 
 page("price of the electricity now", "", async (tab) => {
@@ -312,15 +327,15 @@ page("price from a sensor", "?log=pricesensor", async (tab) => {
 page("slowest and fastest charging are compared", "", async (tab) => {
   assert.equal(await tab.locator(".powers").isVisible(), false);
   // 2,490 W of export is left for the car.
-  await states(tab, { "sensor.power": 0, "sensor.grid": -2490, "sensor.solar": 3150 });
+  await steady(tab, { "sensor.power": 0, "sensor.grid": -2490, "sensor.solar": 3150 });
   const lines = (await tab.locator(".powers tbody tr").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
   assert.deepEqual(lines, ["3.6 kW 69% 247 g 0.09 €", "10.7 kW 23% 614 g 0.23 €"]);
-  await states(tab, { "sensor.power": 0, "sensor.grid": "unavailable" });
+  await steady(tab, { "sensor.power": 0, "sensor.grid": "unavailable" });
   assert.match(await tab.locator(".powers tbody tr").first().innerText(), /3\.6 kW\s+–\s+–\s+–/);
 });
 
 page("car first takes all the solar power", "?log=carfirst", async (tab) => {
-  await states(tab, { "sensor.power": 0, "sensor.grid": 200, "sensor.solar": 1950 });
+  await steady(tab, { "sensor.power": 0, "sensor.grid": 200, "sensor.solar": 1950 });
   assert.match(await rating(tab), /400 g CO2\/kWh/);
 });
 
@@ -390,6 +405,17 @@ page("forecast without a price shows the CO2", "?log=forecastnoprice", async (ta
   assert.equal(await tab.locator(".hours").getByRole("button").count(), 0);
 });
 
+page("solar power far from the forecast is pointed out", "?log=forecast", async (tab) => {
+  const note = tab.locator(".hours .note");
+  // The forecast for this hour is 2,000 W.
+  await steady(tab, { "sensor.power": 0, "sensor.grid": -1700, "sensor.solar": 2200 });
+  assert.equal(await note.isVisible(), false);
+  await steady(tab, { "sensor.power": 0, "sensor.grid": -4000, "sensor.solar": 4500 });
+  assert.match(await note.innerText(), /much more than forecast right now: 4\.5 kW, not 2\.0 kW\. This may be a short sunny break\./);
+  await steady(tab, { "sensor.power": 0, "sensor.grid": 300, "sensor.solar": 200 });
+  assert.match(await note.innerText(), /much less than forecast right now: 0\.2 kW, not 2\.0 kW\. This may be a passing cloud\./);
+});
+
 page("forecast is read again every hour", "?log=forecast", async (tab) => {
   const before = (await calls(tab, "overview")).length;
   await states(tab, {});
@@ -410,7 +436,7 @@ page("no history yet", "?log=empty", async (tab) => {
   assert.equal(await tab.locator(".powers").count(), 0);
   assert.match(await rating(tab), /Price not known/);
   assert.equal(await tab.locator(".hours").count(), 0);
-  assert.match(await rating(tab), /If you plug in now\s*800 g CO2\/kWh/);
+  assert.match(await rating(tab), /If you plug in now, by the last 15 minutes\s*800 g CO2\/kWh/);
 });
 
 for (const query of ["", "?log=empty", "?log=forecast"]) {
