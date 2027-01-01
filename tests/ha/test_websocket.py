@@ -1,4 +1,5 @@
 import csv
+from types import SimpleNamespace
 from datetime import timedelta
 import io
 
@@ -10,6 +11,13 @@ from custom_components.ev_charging_log.core.stats import period
 from homeassistant.components.recorder.models import StatisticMeanType
 from homeassistant.components.recorder.statistics import async_import_statistics
 from homeassistant.util import dt as dt_util
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    MockModule,
+    mock_integration,
+    mock_platform,
+)
 from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
@@ -228,6 +236,8 @@ async def test_overview_says_how_to_rate_the_electricity(hass, call, coordinator
         "policy": "house_first",
         "solar_co2": 0,
         "typical_w": None,
+        "typical_kwh": None,
+        "forecast": None,
         "powers": [],
         "prices": {"grid": {"eur": 0.3}, "solar": {"eur": 0.0}},
         "high": None,
@@ -294,3 +304,70 @@ async def test_overview_has_the_powers_of_the_charger(call, coordinator, limits,
     coordinator.options = {**coordinator.options, **chosen}
     supply = (await call("overview", view="month"))["result"]["supply"]
     assert supply["powers"] == [pytest.approx(w) for w in expected]
+
+
+@pytest.fixture
+async def roof(hass, hass_storage):
+    """Add a forecast integration to the Energy dashboard. Returns its answers by entry."""
+    answers = {"roof": {"wh_hours": {"2027-01-15T14:00:00+02:00": 900, "2027-01-15T14:30:00+02:00": 600}}}
+
+    async def forecast(hass, entry_id):
+        answer = answers[entry_id]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    mock_integration(hass, MockModule("sunny"))
+    mock_platform(hass, "sunny.energy", SimpleNamespace(async_get_solar_forecast=forecast))
+    hass.config.components.add("sunny")
+    MockConfigEntry(domain="sunny", entry_id="roof").add_to_hass(hass)
+    assert await async_setup_component(hass, "energy", {})
+    from homeassistant.components.energy.data import async_get_manager
+
+    manager = await async_get_manager(hass)
+    await manager.async_update({"energy_sources": [
+        # An entry that was removed can stay behind in the dashboard.
+        {"type": "solar", "stat_energy_from": "sensor.pv_energy", "config_entry_solar_forecast": ["gone", "roof"]},
+        {"type": "solar", "stat_energy_from": "sensor.pv_2", "config_entry_solar_forecast": None},
+    ]})
+    return answers
+
+
+async def add_history(hass):
+    first = dt_util.start_of_local_day(dt_util.now() - timedelta(days=4))
+    for entity, value in ((CAR, 1000.0), (GRID, 1300.0), (PV, 200.0)):
+        async_import_statistics(
+            hass,
+            {
+                "has_sum": False, "mean_type": StatisticMeanType.ARITHMETIC, "name": None,
+                "source": "recorder", "statistic_id": entity,
+                "unit_class": "power", "unit_of_measurement": "W",
+            },
+            [{"start": first + timedelta(hours=h), "mean": value, "min": value, "max": value} for h in range(96)],
+        )
+    await async_wait_recording_done(hass)
+
+
+async def forecast_of(call):
+    return (await call("overview", view="month"))["result"]["supply"]["forecast"]
+
+
+async def test_overview_has_the_solar_forecast(hass, roof, call):
+    await hass.config.async_set_time_zone("Europe/Athens")
+    await add_history(hass)
+    hours = await forecast_of(call)
+    assert len(hours) == 10
+    assert hours[0] == {"start": "2027-01-15T12:00:00+00:00", "solar_w": 1500, "house_w": pytest.approx(500)}
+    roof["roof"] = {"wh_hours": {"2027-01-15T14:00:00+02:00": 70}}
+    assert (await forecast_of(call))[0]["solar_w"] == 70
+
+
+async def test_no_forecast_without_history(roof, call):
+    assert await forecast_of(call) is None
+
+
+@pytest.mark.parametrize("answer", [None, ValueError("broken")])
+async def test_forecast_that_fails_leaves_the_page_working(hass, roof, call, answer):
+    await add_history(hass)
+    roof["roof"] = answer
+    assert await forecast_of(call) is None

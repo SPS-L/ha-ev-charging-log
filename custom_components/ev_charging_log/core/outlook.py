@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta, tzinfo
 from statistics import mean
 
 from .models import Record
@@ -38,6 +39,16 @@ class GridDays:
     hours: list[float] | None = None
 
 
+@dataclass
+class ForecastHour:
+    """Average power expected in one hour, in W."""
+
+    start: datetime
+    solar_w: float
+    # Without the car.
+    house_w: float
+
+
 def battery_level(
     record: Record, kwh_per_pct: float | None, capacity_kwh: float | None
 ) -> BatteryLevel | None:
@@ -54,24 +65,78 @@ def battery_level(
     return BatteryLevel(percent, added, learned)
 
 
+def _latest_charges(records: list[Record]) -> list[Record]:
+    charged = [r for r in records if r.kind == "home" and r.energy_kwh and r.charging_hours]
+    return sorted(charged, key=lambda r: r.start)[-TYPICAL_SESSIONS:]
+
+
+def typical_energy(records: list[Record]) -> float | None:
+    """Return the average energy of the latest home charges, in kWh."""
+    latest = _latest_charges(records)
+    return mean(r.energy_kwh for r in latest) if latest else None
+
+
 def typical_power(records: list[Record]) -> float | None:
     """Return the average charging power of the latest home charges, in kW."""
-    charged = [r for r in records if r.kind == "home" and r.energy_kwh and r.charging_hours]
-    latest = sorted(charged, key=lambda r: r.start)[-TYPICAL_SESSIONS:]
+    latest = _latest_charges(records)
     if not latest:
         return None
     return sum(r.energy_kwh for r in latest) / sum(r.charging_hours for r in latest)
 
 
+def _by_hour(rows: Iterable[tuple[int, float]]) -> list[float] | None:
+    """Average values by hour of the day, if every hour has enough of them."""
+    by_hour: list[list[float]] = [[] for _ in range(24)]
+    for hour, value in rows:
+        by_hour[hour].append(value)
+    enough = all(len(values) >= MIN_DAYS for values in by_hour)
+    return [mean(values) for values in by_hour] if enough else None
+
+
+def house_hours(rows: Iterable[tuple[int, float, float, float]]) -> list[float] | None:
+    """Return the usual power of the house without the car, by local hour.
+
+    The rows give the local hour and the power of the car, the grid (import
+    positive) and the panels.
+    """
+    return _by_hour((hour, max(0.0, solar + grid - car)) for hour, car, grid, solar in rows)
+
+
+def forecast_hours(
+    sources: list[dict[str, float]], house: list[float] | None, now: datetime, zone: tzinfo
+) -> list[ForecastHour] | None:
+    """Combine solar forecasts, in Wh by ISO time, with the usual house power.
+
+    Starts with the present hour and ends with the last full day, tomorrow at
+    the latest, that every source covers.
+    """
+    if not sources or not house:
+        return None
+    energy: dict[datetime, float] = {}
+    days = []
+    for source in sources:
+        covered = set()
+        for text, wh in source.items():
+            local = datetime.fromisoformat(text).astimezone(zone)
+            covered.add(local.date())
+            start = local.replace(minute=0, second=0, microsecond=0).astimezone(UTC)
+            energy[start] = energy.get(start, 0) + max(0, wh)
+        days.append(covered)
+    shared = set.intersection(*days)
+    today = now.astimezone(zone).date()
+    result = []
+    start = now.astimezone(zone).replace(minute=0, second=0, microsecond=0).astimezone(UTC)
+    while (local := start.astimezone(zone)).date() in shared and local.date() <= today + timedelta(days=1):
+        # Sources may leave out the hours without sun.
+        result.append(ForecastHour(start, energy.get(start, 0), house[local.hour]))
+        start += timedelta(hours=1)
+    return result or None
+
+
 def grid_days(rows: Iterable[tuple[int, float, float]]) -> GridDays:
     """Summarise hourly values, given as local hour, mean and highest."""
-    by_hour: list[list[float]] = [[] for _ in range(24)]
-    highest = []
-    for hour, average, high in rows:
-        by_hour[hour].append(average)
-        highest.append(high)
-    enough = all(len(values) >= MIN_DAYS for values in by_hour)
+    rows = list(rows)
     return GridDays(
-        max(highest, default=None),
-        [mean(values) for values in by_hour] if enough else None,
+        max((high for _, _, high in rows), default=None),
+        _by_hour((hour, average) for hour, average, _ in rows),
     )

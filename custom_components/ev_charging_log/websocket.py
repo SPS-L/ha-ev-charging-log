@@ -180,6 +180,7 @@ def _record(r: Record, coordinator: Coordinator) -> dict[str, Any]:
 )
 async def _overview(hass, connection, msg, coordinator) -> dict[str, Any]:
     grid = await coordinator.async_grid_days()
+    forecast = await coordinator.async_forecast()
     view = msg["view"]
     records = coordinator.store.records
     anchor = _period_start(view, msg.get("anchor") or dt_util.now().date())
@@ -223,7 +224,10 @@ async def _overview(hass, connection, msg, coordinator) -> dict[str, Any]:
             "policy": coordinator.options[CONF_POLICY],
             "solar_co2": coordinator.options[CONF_SOLAR_CO2],
             "typical_w": coordinator.typical_w,
+            "typical_kwh": coordinator.typical_kwh,
             "powers": coordinator.powers,
+            "forecast": forecast
+            and [{**asdict(f), "start": f.start.isoformat()} for f in forecast],
             "prices": coordinator.price_sources,
             **asdict(grid),
         },

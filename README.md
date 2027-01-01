@@ -130,7 +130,12 @@ Battery health needs 10 qualifying charges before it shows anything, and a year 
 - **Price now:** the value next to the CO2 is what each kWh into the car costs: the grid part at your grid price and the rest at your solar price.
 - **Slowest and fastest charging:** enter the lowest and highest charging power in the settings, and the page compares them when the car is not charging: how much would be solar, the CO2 and the price per kWh if it started now. These figures use the solar power of this moment, so they change with the clouds and with what the house uses.
 - **Battery level:** the coloured part of the car is the estimated level during a charge: start % + energy so far ÷ kWh per %. The kWh per % comes from your own charges once they add up to 40 battery points. Until then it comes from the battery capacity in the settings, assuming 10% losses. Without the start % only the added points are shown. An end % that you type replaces the estimate.
-- **Usual CO2 by hour:** the average of each hour of the day over the last 30 days of your Home Assistant history. It is not a forecast. It appears once there are at least three days of history.
+- **Forecast:** the expected price or CO2 of charging for each hour until tomorrow night, and the best time to start. It appears when a solar forecast is chosen in the solar panel settings of the Energy dashboard, for example from Solcast, Forecast.Solar or Open-Meteo, and your Home Assistant has at least three days of history.
+  - The solar share of an hour is the solar power expected in it, minus what the house usually uses at that hour, divided by the charging power. This is for the "house first" rule; the other rules are followed as well.
+  - The use of the house is the average of the last 30 days. It cannot know what you will switch on today.
+  - The length of the charge is the average energy of your last five home charges at their average power, up to 12 hours. Before the first charge it is 3 hours.
+  - The CO2 of the grid is the usual value of the hour, and the price is the present one.
+- **Usual CO2 by hour:** shown when there is no solar forecast. It is the average of each hour of the day over the last 30 days of your Home Assistant history. It is not a forecast. It appears once there are at least three days of history.
 
 ## Sensors
 
@@ -140,7 +145,7 @@ The main figures are also ordinary sensors, for other dashboards and automations
 
 Everything stays in your Home Assistant. The integration sends nothing to SPS-L. It contacts an outside service only if you enter an electricity price address, and then it only asks for the price. Questions to phones go through the Home Assistant companion app.
 
-The log and the prices are in the file `.storage/ev_charging_log` of the Home Assistant configuration folder, and the settings are kept with those of your other integrations. Every backup that includes the Home Assistant settings contains both. An update does not touch them. The log does not depend on the recorder history. Only the usual CO2 by hour and the top of the colour scale use it.
+The log and the prices are in the file `.storage/ev_charging_log` of the Home Assistant configuration folder, and the settings are kept with those of your other integrations. Every backup that includes the Home Assistant settings contains both. An update does not touch them. The log does not depend on the recorder history. Only the forecast, the usual CO2 by hour and the top of the colour scale use it.
 
 **Export CSV** on the page saves all records for a spreadsheet. Removing the integration keeps the log, and adding it again continues with the same records. Anyone who can sign in to your Home Assistant can see and edit the log.
 

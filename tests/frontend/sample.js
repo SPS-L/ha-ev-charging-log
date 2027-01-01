@@ -56,6 +56,16 @@ const health = (full) => ({
 // Lowest from 11:00 to 14:00.
 const hours = Array.from({ length: 24 }, (_, i) => 900 - Math.max(0, 480 - 60 * Math.abs(i - 12)));
 
+// From 10:00 in Athens to the end of the next day, which is sunny.
+const sun = [
+  { 10: 2000, 11: 1500, 12: 800, 13: 1500, 14: 2500, 15: 1500, 16: 200 },
+  { 8: 1000, 9: 3000, 10: 4400, 11: 4400, 12: 4400, 13: 4400, 14: 3000, 15: 1000 },
+];
+const forecast = Array.from({ length: 38 }, (_, i) => ({
+  start: new Date(Date.UTC(2027, 0, 16, 8 + i)).toISOString(),
+  solar_w: sun[Math.floor((10 + i) / 24)][(10 + i) % 24] || 0, house_w: 500,
+}));
+
 export function overview(msg, log) {
   const view = msg.view;
   const anchor = msg.anchor || "2027-01-01";
@@ -74,10 +84,11 @@ export function overview(msg, log) {
     supply: {
       car: { entity: "sensor.power", factor: log === "kw" ? 1000 : 1 }, grid: { entity: "sensor.grid", factor: 1 },
       solar: { entity: "sensor.solar", factor: 1 }, co2: { entity: "sensor.co2", factor: 1 },
-      policy: log === "carfirst" ? "car_first" : "house_first", solar_co2: 0, typical_w: none ? null : 3900,
+      policy: log === "carfirst" ? "car_first" : "house_first", solar_co2: 0, typical_w: none ? null : 3900, typical_kwh: none ? null : 11.2,
+      forecast: log.startsWith("forecast") ? forecast : null,
       powers: none ? [] : [3600, 10700],
       prices: {
-        grid: log === "pricesensor" ? { entity: "sensor.price", factor: 0.01 } : { eur: none ? null : 0.3 },
+        grid: log === "pricesensor" ? { entity: "sensor.price", factor: 0.01 } : { eur: none || log === "forecastnoprice" ? null : 0.3 },
         solar: { eur: none ? null : 0 },
       },
       high: none ? null : log === "zero" ? 0 : 1000, hours: none ? null : hours,

@@ -2,6 +2,7 @@
   "domain": "ev_charging_log",
   "name": "EV Charging Log",
   "codeowners": ["@SPS-L"],
+  "after_dependencies": ["energy"],
   "config_flow": true,
   "dependencies": ["http", "frontend", "panel_custom", "websocket_api", "recorder"],
   "documentation": "https://github.com/SPS-L/ha-ev-charging-log",

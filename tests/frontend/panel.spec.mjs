@@ -367,6 +367,39 @@ page("usual CO2 by hour", "", async (tab) => {
   assert.match(await tab.locator(".hours .tooltip").innerText(), /12:00[^]*420 g CO2\/kWh/);
 });
 
+const plan = async (tab) =>
+  (await tab.locator(".hours tbody tr").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
+
+page("forecast of the price and the CO2", "?log=forecast", async (tab) => {
+  const card = tab.locator(".hours");
+  assert.deepEqual(await plan(tab), ["Start now 24% 359 g 0.23 €", "Best start: tomorrow 10:00 100% 0 g 0.00 €"]);
+  assert.match(await card.innerText(), /3 hours at 3\.9 kW/);
+  assert.match(await card.innerText(), /estimate/i);
+  assert.equal(await card.locator("[data-hit]").count(), 38);
+  assert.equal(await card.locator("[data-best]").count(), 3);
+  assert.equal(await card.locator("svg text", { hasText: "tomorrow" }).count(), 1);
+  await card.locator("[data-hit]").first().hover();
+  assert.match(await card.locator(".tooltip").innerText(), /today 10:00[^]*0\.18 €\/kWh[^]*38% solar/);
+  await card.getByRole("button", { name: "CO2" }).click();
+  await card.locator("[data-hit]").first().hover();
+  assert.match(await card.locator(".tooltip").innerText(), /332 g CO2\/kWh/);
+});
+
+page("forecast without a price shows the CO2", "?log=forecastnoprice", async (tab) => {
+  assert.equal((await plan(tab))[0], "Start now 24% 359 g –");
+  assert.equal(await tab.locator(".hours").getByRole("button").count(), 0);
+});
+
+page("forecast is read again every hour", "?log=forecast", async (tab) => {
+  const before = (await calls(tab, "overview")).length;
+  await states(tab, {});
+  assert.equal((await calls(tab, "overview")).length, before);
+  await tab.evaluate(() => { const real = Date.now; Date.now = () => real() + 3600e3; });
+  await states(tab, {});
+  await states(tab, {});
+  assert.equal((await calls(tab, "overview")).length, before + 1);
+});
+
 page("small cars in the log", "", async (tab) => {
   const colors = await Promise.all(["r0", "r1"].map((id) =>
     row(tab, id).locator(".car").evaluate((e) => e.style.getPropertyValue("--car"))));
@@ -380,7 +413,7 @@ page("no history yet", "?log=empty", async (tab) => {
   assert.match(await rating(tab), /If you plug in now\s*800 g CO2\/kWh/);
 });
 
-for (const query of ["", "?log=empty"]) {
+for (const query of ["", "?log=empty", "?log=forecast"]) {
   page(`phone width ${query}`, query, async (tab) => {
     const [content, width] = await tab.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
     assert.equal(content, width);

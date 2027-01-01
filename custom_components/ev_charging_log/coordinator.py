@@ -39,7 +39,17 @@ from .const import (
     unit_key,
 )
 from .core.models import Record
-from .core.outlook import BatteryLevel, GridDays, battery_level, grid_days, typical_power
+from .core.outlook import (
+    BatteryLevel,
+    ForecastHour,
+    GridDays,
+    battery_level,
+    forecast_hours,
+    grid_days,
+    house_hours,
+    typical_energy,
+    typical_power,
+)
 from .core.stats import (
     Analysis,
     Period,
@@ -50,6 +60,7 @@ from .core.stats import (
 )
 from .core.tracker import SessionTracker, TrackerEvent
 from .core.validation import Problem
+from .forecast import async_solar_forecasts
 from .prices import PriceUpdater
 from .prompts import Prompts
 from .store import LogStore
@@ -102,6 +113,8 @@ class Coordinator:
         self._without_unit: set[str] = set()
         # Hour in which the history of the grid was read, and the result.
         self._grid_days: tuple[datetime, GridDays] | None = None
+        # The same for the usual power of the house.
+        self._house: tuple[datetime, list[float] | None] | None = None
 
     async def async_start(self) -> None:
         """Load the log and follow the sensors."""
@@ -206,6 +219,11 @@ class Coordinator:
         return None if power is None else power * 1000
 
     @property
+    def typical_kwh(self) -> float | None:
+        """Average energy of the latest home charges."""
+        return typical_energy(self.store.records)
+
+    @property
     def powers(self) -> list[float]:
         """Lowest and highest power of the charger in W, as far as they are known."""
         limits = {self.options.get(name) for name in (CONF_MIN_POWER, CONF_MAX_POWER)}
@@ -238,7 +256,9 @@ class Coordinator:
         """Return the CO2 intensity of the grid over the last days."""
         hour = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
         if self._grid_days is None or self._grid_days[0] != hour:
-            rows = await self._async_intensities(hour - GRID_HISTORY, None, {"mean", "max"})
+            rows = await self._async_hourly(
+                CONF_INTENSITY, hour - GRID_HISTORY, None, {"mean", "max"}
+            )
             scale = self.scale(CONF_INTENSITY)
             if scale is None:
                 return GridDays()
@@ -252,6 +272,41 @@ class Coordinator:
                 if r["mean"] is not None and r["max"] is not None
             )
         return self._grid_days[1]
+
+    async def _async_house(self) -> list[float] | None:
+        """Return the usual power of the house by local hour, without the car."""
+        hour = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
+        if self._house is None or self._house[0] != hour:
+            sensors = []
+            for field in (CONF_CAR_POWER, CONF_GRID, CONF_PV):
+                if (scale := self.scale(field)) is None:
+                    return None
+                rows = await self._async_hourly(field, hour - GRID_HISTORY, None, {"mean"})
+                sensors.append(
+                    {r["start"]: r["mean"] * scale for r in rows if r["mean"] is not None}
+                )
+            shared = set.intersection(*map(set, sensors))
+            self._house = hour, house_hours(
+                (
+                    dt_util.as_local(dt_util.utc_from_timestamp(start)).hour,
+                    *(values[start] for values in sensors),
+                )
+                for start in shared
+            )
+        return self._house[1]
+
+    async def async_forecast(self) -> list[ForecastHour] | None:
+        """Return the expected solar and house power until tomorrow night."""
+        if not (sources := await async_solar_forecasts(self.hass)):
+            return None
+        house = await self._async_house()
+        try:
+            return forecast_hours(
+                sources, house, dt_util.now(), dt_util.get_default_time_zone()
+            )
+        except (TypeError, ValueError):
+            _LOGGER.debug("The solar forecast is not usable", exc_info=True)
+            return None
 
     @property
     def missing(self) -> list[tuple[Record, list[str]]]:
@@ -463,18 +518,18 @@ class Coordinator:
         """Return the grid's recorded average of a day, or its latest value."""
         start = dt_util.start_of_local_day(dt_util.as_local(when))
         end = dt_util.start_of_local_day(start + timedelta(days=1, hours=2))
-        rows = await self._async_intensities(start, end, {"mean"})
+        rows = await self._async_hourly(CONF_INTENSITY, start, end, {"mean"})
         means = [r["mean"] for r in rows if r["mean"] is not None]
         scale = self.scale(CONF_INTENSITY)
         if means and scale is not None:
             return sum(means) / len(means) * scale
         return self._read(CONF_INTENSITY)
 
-    async def _async_intensities(
-        self, start: datetime, end: datetime | None, types: set[str]
+    async def _async_hourly(
+        self, field: str, start: datetime, end: datetime | None, types: set[str]
     ) -> list[dict[str, Any]]:
-        """Return the recorded hourly CO2 intensities, in the sensor's unit."""
-        entity = self.options[CONF_INTENSITY]
+        """Return the recorded hourly values of a sensor, in its own unit."""
+        entity = self.options[field]
         rows = await get_instance(self.hass).async_add_executor_job(
             statistics_during_period, self.hass, start, end, {entity}, "hour", None, types
         )

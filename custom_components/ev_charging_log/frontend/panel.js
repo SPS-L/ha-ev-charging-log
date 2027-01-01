@@ -23,6 +23,9 @@ const SCALE = [[46, 158, 79], [224, 161, 0], [204, 65, 42]];
 const WORDS = ["Clean", "Medium", "Dirty"];
 // Length of the stretch named as the usual lowest hours.
 const BEST_HOURS = 3;
+// Longest charge that is planned with the solar forecast.
+const MAX_HOURS = 12;
+const HOUR_MS = 3600e3;
 const BODY = "M22 126 L20 98 Q21 87 36 84 L74 78 L101 47 Q106 41 116 41 L200 41 Q211 41 217 49 L235 77 Q248 81 249 94 L249 126 Z";
 const BODY_LEFT = 20;
 const BODY_WIDTH = 229;
@@ -99,6 +102,9 @@ main > *, .charts > * { min-width: 0; }
 .powers[hidden] { display: none; }
 .powers th, .powers td { padding: 4px 8px 4px 0; }
 .hours h3 { font-size: 14px; font-weight: 500; margin: 0 0 4px; }
+.hours h3 { margin-right: auto; }
+.hours .row { margin-bottom: 4px; }
+.hours .powers { max-width: 640px; }
 .hours p { margin: 4px 0 0; }
 .car path, .car rect, .car circle { transition: fill .6s, opacity .6s; }
 .car .body { fill: var(--car); }
@@ -134,6 +140,8 @@ main > *, .charts > * { min-width: 0; }
 svg { display: block; width: 100%; overflow: visible; }
 svg text { fill: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
 svg .rule { stroke: var(--line); stroke-width: 1; }
+svg .divider { stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 3 3; }
+[data-best] { fill: color-mix(in srgb, var(--accent) 18%, transparent); }
 [data-hit] { fill: transparent; outline: none; }
 [data-hit]:hover, [data-hit]:focus-visible { fill: color-mix(in srgb, var(--ink) 8%, transparent); }
 .tooltip {
@@ -253,6 +261,11 @@ function lowestStretch(hours) {
   return hours.reduce((best, _, i) => (sum(i) < sum(best) ? i : best), 0);
 }
 
+/** Return the average of a stretch, or null if a value is not known. */
+function average(values) {
+  return values.includes(null) ? null : values.reduce((a, b) => a + b, 0) / values.length;
+}
+
 class EvChargingPanel extends HTMLElement {
   constructor() {
     super();
@@ -352,6 +365,7 @@ class EvChargingPanel extends HTMLElement {
 
   async _load() {
     const request = ++this._request;
+    this._hour = Math.floor(Date.now() / HOUR_MS);
     const query = { view: this._view };
     if (this._anchor) query.anchor = this._anchor;
     try {
@@ -472,7 +486,7 @@ class EvChargingPanel extends HTMLElement {
     return h("section", { class: "card now", "aria-label": "Now" },
       h("div", { class: "row" }, this._nowText, details.map((d) => h("span", {}, d))),
       this._present(data),
-      this._hours(data.supply),
+      this._forecast(data.supply) || this._hours(data.supply),
       missing.slice(0, 5).map((m) =>
         h("div", { class: "row missing" },
           h("span", {}, `Missing for ${this._dateTime(m.start)}: ${m.fields.map((f) => FIELD_NAMES[f]).join(", ")}`),
@@ -548,20 +562,86 @@ class EvChargingPanel extends HTMLElement {
   }
 
   /**
+   * Price or CO2 of charging in each hour of the solar forecast, and the best
+   * time to start. Returns null if there is no forecast to use.
+   */
+  _forecast({ forecast, hours, high, policy, typical_w, typical_kwh, powers }) {
+    if (!forecast) return null;
+    const power = typical_w || powers[0] || ASSUMED_W;
+    const day = (iso) => this._inputTime(iso).slice(0, 10);
+    const bars = forecast.map(({ start, solar_w, house_w }) => {
+      const time = this._inputTime(start).slice(11, 16);
+      const grid = gridPower(policy, power, house_w + power - solar_w, solar_w);
+      const co2 = hours ? hours[Number(time.slice(0, 2))] : NaN;
+      return { time, day: day(start) === day(forecast[0].start) ? "today" : "tomorrow", ...this._mix(grid / power, co2) };
+    });
+    const kinds = ["price", "co2"].filter((kind) => bars.every((b) => b[kind] !== null));
+    if (!kinds.length) return null;
+    const kind = kinds.includes(this._kind) ? this._kind : kinds[0];
+    const length = Math.min(bars.length, typical_kwh
+      ? Math.max(1, Math.min(MAX_HOURS, Math.ceil((typical_kwh * 1000) / power))) : BEST_HOURS);
+    const starts = bars.slice(0, bars.length - length + 1).map((b, i) => {
+      const stretch = bars.slice(i, i + length);
+      return { ...b, solar: average(stretch.map((s) => s.solar)), co2: average(stretch.map((s) => s.co2)), price: average(stretch.map((s) => s.price)) };
+    });
+    // A later start has to be better by more than a rounding error.
+    const best = starts.reduce((b, s, i) => (s[kind] < starts[b][kind] - 1e-6 ? i : b), 0);
+    bars.forEach((b, i) => {
+      b.best = i >= best && i < best + length;
+      b.divider = i > 0 && b.day !== bars[i - 1].day && b.day;
+    });
+
+    const amount = (b) => (kind === "price" ? `${this._priceText(b.price)}/kWh` : `${this._number(b.co2)} g CO2/kWh`);
+    const box = h("div", { class: "chart", "data-chart": "forecast" });
+    this._charts.push(() => this._barChart(box, {
+      bars, height: 140, label: (b) => b.time, title: (b) => `${b.day} ${b.time}`,
+      digits: kind === "price" ? 2 : 0, least: kind === "price" ? 0.1 : 1,
+      series: [[kind, kind === "price" ? "--grid" : (b) => scaleColor(b.co2, high || ASSUMED_HIGH)]],
+      tooltip: (b) => [[amount(b), ""], [this._percent(b.solar), "solar"]],
+    }));
+    const row = (name, s) => h("tr", {}, h("td", {}, name), this._rateTexts(s).map((t) => h("td", { class: "num" }, t)));
+    const choose = (k) => h("button", {
+      "data-key": `forecast-${k}`, "aria-pressed": String(k === kind),
+      onclick: () => { this._kind = k; this._render(); },
+    }, k === "price" ? "Price" : "CO2");
+    const duration = `${length} ${length === 1 ? "hour" : "hours"} at ${this._number(power / 1000, 1)} kW`;
+    const inputs = ["the solar forecast", "the usual use of the house"];
+    if (kinds.includes("co2")) inputs.push("the usual CO2 of the grid");
+    if (kinds.includes("price")) inputs.push("the present price");
+    return h("div", { class: "hours" },
+      h("div", { class: "row" },
+        h("h3", {}, kind === "price" ? "Expected price of charging by hour (€/kWh)" : "Expected CO2 of charging by hour (g/kWh)"),
+        kinds.length > 1 && h("span", { class: "views" }, kinds.map(choose))),
+      box,
+      this._rateTable(`A charge of ${duration}`, best
+        ? [row("Start now", starts[0]), row(`Best start: ${starts[best].day} ${starts[best].time}`, starts[best])]
+        : [row("Start now, the best time", starts[0])]),
+      h("p", { class: "muted" }, `The best hours are shaded. Estimate from ${inputs.slice(0, -1).join(", ")} and ${inputs.at(-1)}.`));
+  }
+
+  /** Return the live value of a sensor, or the fixed price given in its place. */
+  _read({ entity, factor, eur }) {
+    if (!entity) return eur ?? NaN;
+    const state = this._hass.states[entity]?.state;
+    return state === undefined || state === "" || factor === null ? NaN : Number(state) * factor;
+  }
+
+  /**
    * What a kWh into the car is made of: solar share, CO2 in g and price in €,
    * each null if not known. power is what the car would take, or null for what
    * it takes now.
    */
   _rate(power) {
     const { supply } = this._data;
-    const read = ({ entity, factor, eur }) => {
-      if (!entity) return eur ?? NaN;
-      const state = this._hass.states[entity]?.state;
-      return state === undefined || state === "" || factor === null ? NaN : Number(state) * factor;
-    };
-    const drawn = read(supply.car) || 0;
+    const drawn = this._read(supply.car) || 0;
     const car = power ?? drawn;
-    const grid = gridPower(supply.policy, car, read(supply.grid) + car - drawn, read(supply.solar) || 0) / car;
+    const grid = gridPower(supply.policy, car, this._read(supply.grid) + car - drawn, this._read(supply.solar) || 0);
+    return this._mix(grid / car, this._read(supply.co2));
+  }
+
+  /** Return solar share, CO2 and price for a share from a grid with this CO2. */
+  _mix(grid, intensity) {
+    const { prices, solar_co2 } = this._data.supply;
     // A source that gives nothing needs no reading.
     const mix = (fromGrid, fromSolar) => {
       const value = (grid && grid * fromGrid) + (grid === 1 ? 0 : (1 - grid) * fromSolar);
@@ -569,8 +649,8 @@ class EvChargingPanel extends HTMLElement {
     };
     return {
       solar: mix(0, 1),
-      co2: mix(read(supply.co2), supply.solar_co2),
-      price: mix(read(supply.prices.grid), read(supply.prices.solar)),
+      co2: mix(intensity, solar_co2),
+      price: mix(this._read(prices.grid), this._read(prices.solar)),
     };
   }
 
@@ -585,18 +665,25 @@ class EvChargingPanel extends HTMLElement {
       const cells = [0, 1, 2].map(() => h("td", { class: "num" }));
       return { power, cells, row: h("tr", {}, h("td", {}, `${this._number(power / 1000, 1)} kW`), cells) };
     });
+    return this._rateTable("If started now at", this._powerRows.map((r) => r.row));
+  }
+
+  _rateTable(title, rows) {
     return h("table", { class: "powers" },
-      h("thead", {}, h("tr", {}, h("th", {}, "If started now at"),
+      h("thead", {}, h("tr", {}, h("th", {}, title),
         ["Solar", "CO2/kWh", "Price/kWh"].map((t) => h("th", { class: "num" }, t)))),
-      h("tbody", {}, this._powerRows.map((r) => r.row)));
+      h("tbody", {}, rows));
+  }
+
+  _rateTexts({ solar, co2, price }) {
+    return [this._percent(solar), co2 === null ? NO_DATA : `${this._number(co2)} g`, this._priceText(price)];
   }
 
   _updatePowers(charging) {
     if (!this._powerTable) return;
     this._powerTable.hidden = charging;
     for (const { power, cells } of this._powerRows) {
-      const { solar, co2, price } = this._rate(power);
-      const texts = [this._percent(solar), co2 === null ? NO_DATA : `${this._number(co2)} g`, this._priceText(price)];
+      const texts = this._rateTexts(this._rate(power));
       cells.forEach((cell, i) => { cell.textContent = texts[i]; });
     }
   }
@@ -628,6 +715,8 @@ class EvChargingPanel extends HTMLElement {
   /** Show the live state, which changes far more often than the log. */
   _updateNow() {
     if (!this._nowText || !this._data) return;
+    // The forecast and the averages move on with the hour.
+    if (this._hour !== Math.floor(Date.now() / HOUR_MS)) this._load();
     const { connected, power_entity, watts_per_unit } = this._data.now;
     const power = Number(this._hass.states[power_entity]?.state) * watts_per_unit;
     const charging = Boolean(connected) && power > CHARGING_W;
@@ -819,10 +908,14 @@ class EvChargingPanel extends HTMLElement {
     return { svg, area, y, show, hide };
   }
 
-  /** Stacked bars. A colour is a CSS variable or a function of the bar. */
-  _barChart(box, { bars, series, label, tooltip, digits, height = 180 }) {
+  /**
+   * Stacked bars. A colour is a CSS variable or a function of the bar. Bars
+   * marked as best are shaded, and a divider names what begins with a bar.
+   * least is the smallest top of the axis.
+   */
+  _barChart(box, { bars, series, label, title = label, tooltip, digits, height = 180, least = 1 }) {
     const totals = bars.map((b) => series.reduce((sum, [name]) => sum + (b[name] || 0), 0));
-    const frame = this._frame(box, 0, Math.max(...totals, 1), height, digits);
+    const frame = this._frame(box, 0, Math.max(...totals, least), height, digits);
     if (!frame) return;
     const { svg, area, y, show, hide } = frame;
     const slot = (area.right - area.left) / bars.length;
@@ -831,6 +924,11 @@ class EvChargingPanel extends HTMLElement {
     bars.forEach((b, i) => {
       const center = area.left + slot * (i + 0.5);
       let base = area.bottom;
+      if (b.best) {
+        svg.append(h("rect", {
+          "data-best": true, x: center - slot / 2, width: slot, y: area.top, height: area.bottom - area.top,
+        }));
+      }
       const drawn = series.filter(([name]) => b[name] > 0);
       drawn.forEach(([name, color], n) => {
         const gap = n ? 2 : 0;
@@ -849,11 +947,17 @@ class EvChargingPanel extends HTMLElement {
       if (i % every === 0) {
         svg.append(h("text", { x: center, y: area.bottom + 17, "text-anchor": "middle" }, label(b)));
       }
+      if (b.divider) {
+        const x = center - slot / 2;
+        svg.append(
+          h("line", { class: "divider", x1: x, x2: x, y1: -8, y2: area.bottom }),
+          h("text", { x: x + 5, y: 1 }, b.divider));
+      }
       const rows = tooltip(b);
-      const reveal = () => show(center, label(b), rows);
+      const reveal = () => show(center, title(b), rows);
       svg.append(h("rect", {
         "data-hit": true, x: center - slot / 2, width: slot, y: area.top, height: area.bottom - area.top,
-        tabindex: 0, role: "img", "aria-label": `${label(b)}: ${rows.map(([v, n]) => `${v} ${n}`).join(", ")}`,
+        tabindex: 0, role: "img", "aria-label": `${title(b)}: ${rows.map(([v, n]) => `${v} ${n}`).join(", ")}`,
         onpointermove: reveal, onfocus: reveal, onpointerleave: hide, onblur: hide,
       }));
     });

@@ -1,9 +1,17 @@
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from custom_components.ev_charging_log.core.models import Record
-from custom_components.ev_charging_log.core.outlook import battery_level, grid_days, typical_power
+from custom_components.ev_charging_log.core.outlook import (
+    battery_level,
+    forecast_hours,
+    grid_days,
+    house_hours,
+    typical_energy,
+    typical_power,
+)
 
 from .samples import T0, A, B, home
 
@@ -74,3 +82,58 @@ def test_grid_days_needs_every_hour_on_three_days():
     assert grid_days(rows(5, range(23))).hours is None
     assert grid_days(rows(2)).high == 524
     assert grid_days([]).high is None
+
+
+def test_typical_energy():
+    assert typical_energy([]) is None
+    small = [home(str(i), 10 + i, None, None, None, kwh=12.0) for i in range(4)]
+    assert typical_energy([A, *small]) == pytest.approx((36 + 4 * 12) / 5)
+
+
+def test_house_hours():
+    # Solar 3 kW, export 1 kW, car 1.5 kW: the house takes the remaining 0.5 kW.
+    hours = house_hours((h, 1500.0, -1000.0, 3000.0 + 100 * d) for d in range(3) for h in range(24))
+    assert hours == [pytest.approx(600)] * 24
+    assert house_hours((h, 0.0, 500.0, 0.0) for h in range(23) for _ in range(3)) is None
+    # Meters that disagree a little never give a negative use.
+    assert house_hours((h, 100.0, 0.0, 0.0) for h in range(24) for _ in range(3)) == [0] * 24
+
+
+ATHENS = ZoneInfo("Europe/Athens")
+NOW = datetime(2027, 1, 15, 14, 40, tzinfo=ATHENS)
+HOUSE = [100.0 + h for h in range(24)]
+
+
+def forecast(*parts, now=NOW, zone=ATHENS):
+    return forecast_hours(list(parts), HOUSE, now, zone)
+
+
+def test_forecast_hours():
+    today = {"2027-01-15T12:00:00+00:00": 800, "2027-01-15T12:30:00+00:00": 400, "2027-01-15T07:00:00+00:00": 9}
+    hours = forecast(today)
+    assert len(hours) == 10
+    assert hours[0].start == datetime(2027, 1, 15, 12, tzinfo=UTC)
+    assert (hours[0].solar_w, hours[0].house_w) == (1200, 114)
+    # A missing hour of a covered day is one without sun.
+    assert (hours[-1].solar_w, hours[-1].house_w) == (0, 123)
+
+
+def test_forecast_adds_roofs_and_covers_days_they_share():
+    first = {"2027-01-15T15:00:00+02:00": 1000, "2027-01-16T10:00:00+02:00": 2000, "2027-01-17T10:00:00+02:00": 1}
+    second = {"2027-01-15T15:00:00+02:00": 500}
+    assert len(forecast(first)) == 34
+    hours = forecast(first, second)
+    assert (len(hours), hours[1].solar_w) == (10, 1500)
+
+
+def test_no_forecast():
+    assert forecast() is None
+    assert forecast({}) is None
+    assert forecast({"2027-01-14T10:00:00+02:00": 5}) is None
+    assert forecast_hours([{"2027-01-15T15:00:00+02:00": 5}], None, NOW, ATHENS) is None
+
+
+def test_forecast_when_the_clocks_change():
+    zone = ZoneInfo("Europe/Athens")
+    now = datetime(2027, 10, 31, 0, 10, tzinfo=zone)
+    assert len(forecast({"2027-10-31T10:00:00+02:00": 5}, now=now)) == 25
